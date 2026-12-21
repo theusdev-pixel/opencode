@@ -1,69 +1,47 @@
-# Slang Translate — Endcord Mobile
+# Slang Translate — versão sem chave (Endcord Mobile)
 
-Plugin JavaScript para Endcord Mobile (camada de compatibilidade Revenge/Bunny).
+Traduz **PT-BR com gírias → EN informal** ao enviar e **EN → PT-BR com gírias** ao receber,
+**sem precisar de API key**. Usa dois mecanismos:
+
+1. **Dicionário local** de gírias/abreviações (`kk→lol`, `vlw→thx`, `brabo→sick`, `lol→kk`, `brb→já volto`, `u→vc`, …).
+2. **Google Translate gratuito**, o mesmo endpoint que o próprio Endcord usa, para o resto do texto.
+
+As gírias são trocadas por marcadores antes de mandar pro Google, então elas não são "detonadas"
+pela tradução automática. Depois os marcadores são trocados de volta.
 
 ## Recursos
 
-- **Ao enviar:** traduz PT-BR com gírias e abreviações para inglês americano informal.
-- **Preview antes do envio:** mostra o texto original e a tradução; você confirma para enviar ou cancela.
-- **Ao receber:** acrescenta a tradução PT-BR abaixo da mensagem original.
-- **Botão 🌐:** liga/desliga as duas direções na barra de mensagem.
-- **Configurações:** tradução enviada/recebida, preview, glossário, provedor, modelo e chave de API.
-- **Preservação:** tenta manter menções, emojis personalizados, links, blocos de código e código inline sem tradução.
-- **Contexto:** o prompt orienta o modelo a preservar sarcasmo, zoeira, provocação, conversa casual e intensidade. A interpretação depende do texto enviado; o plugin não envia o histórico da conversa como contexto.
+- Botão **🌐** na barra de mensagem para ligar/desligar tudo.
+- Envio: PT-BR → inglês informal, com **preview** opcional antes de enviar.
+- Recebimento: tradução aparece abaixo da mensagem original.
+- **Modo offline:** desligando "Usar Google Translate", o plugin usa só o dicionário local — funciona sem internet.
+- Se o Google falhar, cai automaticamente para o dicionário e avisa uma vez.
 
 ## Instalação
 
 1. Coloque `index.js` e `manifest.json` na raiz de um repositório GitHub.
-2. No Endcord Mobile, abra **Configurações → Endcord → Plugins → Adicionar plugin** e informe a URL raw da pasta/repositório, terminando com `/`, conforme o formato aceito pela sua versão do Endcord.
-3. Ative **Slang Translate**.
-4. Abra as configurações do plugin e informe uma chave de API de um provedor compatível com OpenAI Chat Completions.
-5. Configure o endereço base e o nome exato do modelo oferecido pelo provedor. Use **Testar tradução**.
+2. No Endcord: **Configurações → Plugins → Adicionar plugin**, com a URL terminando em `/`:
+   ```
+   https://raw.githubusercontent.com/SEU_USUARIO/SEU_REPO/main/
+   ```
+3. Ative **Slang Translate (sem chave)** e toque em **Testar tradução** nas configurações.
 
-## Provedores
-
-O plugin aceita endpoints compatíveis com `POST /chat/completions`. Exemplos de formato (a disponibilidade de modelos e planos gratuitos muda; confirme no provedor):
-
-| Provedor | Endereço base de exemplo |
-| --- | --- |
-| OpenAI | `https://api.openai.com/v1` |
-| Groq | `https://api.groq.com/openai/v1` |
-| DeepSeek | `https://api.deepseek.com/v1` |
-| OpenRouter | `https://openrouter.ai/api/v1` |
-
-**Importante:** o plugin não fornece uma chave nem garante uso gratuito. Mesmo provedores com planos gratuitos podem exigir cadastro, limitar requisições ou alterar modelos disponíveis. Não compartilhe sua chave de API.
+Não há campo de chave, endereço ou modelo. O dicionário já vem embutido.
 
 ## Atualizar depois de editar
 
-Sempre que `index.js` mudar, gere o SHA-256:
+Sempre que mudar `index.js`, recalcule o hash:
 
 ```sh
 sha256sum index.js
 ```
 
-Copie o hash completo para o campo `hash` de `manifest.json`. O hash já foi atualizado para esta versão.
+E cole o resultado no campo `hash` do `manifest.json`. Depois use **Refetch** ou reinicie o app.
 
-Depois use **Refetch** nas configurações do plugin ou reinicie o Endcord.
+## Limites
 
-## Erro "Resposta vazia da API"
-
-O provedor respondeu, mas sem texto no campo esperado. Nesta versão o plugin lê também
-`message.text`, `content` como array, `output_text` e o formato Gemini (`candidates[].content.parts`)
-e aumenta `max_tokens`, o que resolve modelos de raciocínio que gastam todos os tokens pensando.
-Se ainda der erro, o toast agora mostra o corpo da resposta e o modelo usados — confira:
-
-- **Endereço base:** tem que terminar em `/v1` (OpenAI, DeepSeek, OpenRouter, Groq) e não incluir `/chat/completions` — o plugin adiciona isso sozinho.
-- **Modelo:** use o nome exato aceito pelo provedor (ex.: `gpt-4o-mini`, `llama-3.3-70b-versatile`, `deepseek-chat`).
-- **Chave:** some espaços e quebras de linha ao colar.
-
-Depois de trocar, use **Refetch** ou reinicie o Endcord e toque em **Testar tradução**.
-
-## Limites conhecidos
-
-- A tradução usa uma API externa: o texto que você enviar para traduzir é transmitido ao provedor escolhido.
-- O preview mostra a tradução e pede confirmação; não oferece edição direta dentro da janela.
-- O contexto de sarcasmo/zoeira é inferido pelo modelo a partir da mensagem atual e das instruções do prompt, não de mensagens anteriores.
-- Mensagens com mais de 2000 caracteres, comandos `/` e blocos de código inteiros são ignorados no envio.
-- Traduções recebidas são adicionadas abaixo do original e ficam em cache até o app reiniciar.
-- O arquivo é direcionado ao **Endcord Mobile**. Ele não é uma versão para Endcord PC; a versão desktop exigiria integração própria.
-- A compatibilidade precisa ser testada na versão do Endcord instalada, porque APIs internas do Discord podem mudar.
+- A tradução "cheia" depende do Google Translate; o dicionário sozinho traduz só as gírias cadastradas.
+- Mensagens com mais de 2000 caracteres, comandos `/` e blocos de código são ignorados no envio.
+- Menções, emojis personalizados, links e código são preservados.
+- Traduções recebidas ficam em cache até reiniciar o app.
+- Dicionário é limitado: se uma gíria sua não estiver na lista, ela passa pelo Google e pode sair literal.

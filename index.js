@@ -25,21 +25,15 @@
         translateSent: true,
         translateReceived: true,
         skipOwn: true,
-        apiKey: "",
-        apiBase: "https://api.openai.com/v1",
-        model: "gpt-4o-mini",
-        glossary: "",
         showButton: true,
-        previewBeforeSend: true
+        previewBeforeSend: true,
+        useGoogle: true
     };
 
     var unpatches = [];
     var pendingRedraw = new Set();
     var translations = new Map();
     var inflight = new Map();
-    var failures = 0;
-    var cooldownUntil = 0;
-    var warnedKey = false;
     var ChatButton = null;
     var LanguageIcon = null;
 
@@ -95,124 +89,131 @@
         toast(isOn() ? "🌐 Tradução ATIVADA" : "🌐 Tradução DESATIVADA", "LanguageIcon");
     }
 
-    // ------------------------------------------------------------ translation
+    // ------------------------------------------------------------ translation (sem chave)
 
-    var BASE_GLOSSARY = [
-        "PT -> EN: kk/lol, vlw/thx, blz/ok, mn/bro, qro/wanna, tm/love u, flw/see ya, nsei/idk, dboa/chill, brabo/sick, foda/dope, q/lol, pa/man, fds/weekend, sair/flex",
-        "EN -> PT: lol/kk, brb/já volto, wtf/q merda, omg/nossa, idk/nsei, tbh/falando a verdade, ngl/pelo amor, irl/na vida real, gg/boa, np/sem problemas, u/vc, ur/seu, pls/pfv, gonna/vou, wanna/quer, sus/suspeito, cap/fake, no cap/sem brincadeira"
-    ].join("\n");
+    // Gírias/abreviações PT-BR -> EN
+    var PT_EN = [
+        ["kkkk", "lol"], ["kkk", "lol"], ["kk", "lol"],
+        ["vlw", "thx"], ["valeu", "thx"], ["obrigado", "thx"], ["obrigada", "thx"],
+        ["blz", "ok"], ["beleza", "ok"],
+        ["mn", "bro"], ["mano", "bro"],
+        ["qro", "wanna"], ["quer", "want"],
+        ["tm", "love u"], ["te amo", "love u"],
+        ["flw", "see ya"], ["falou", "see ya"],
+        ["nsei", "idk"], ["não sei", "idk"],
+        ["dboa", "chill"], ["brabo", "sick"], ["foda", "dope"], ["bizarro", "weird"],
+        ["maluco", "crazy"], ["loko", "crazy"],
+        ["rolê", "hangout"], ["resenha", "hangout"], ["zoeira", "joking"], ["zoando", "joking"],
+        ["td bem", "all good"], ["tudo bem", "all good"],
+        ["q merda", "wtf"], ["que merda", "wtf"],
+        ["nossa", "omg"], ["caralho", "damn"], ["porra", "damn"], ["merda", "shit"], ["bosta", "shit"],
+        ["vc", "u"], ["você", "u"], ["seu", "ur"], ["sua", "ur"],
+        ["pfv", "pls"], ["por favor", "pls"],
+        ["bom dia", "gm"], ["boa noite", "gn"],
+        ["tb", "too"], ["também", "too"],
+        ["ngm", "nobody"], ["ninguém", "nobody"],
+        ["cmo", "c'mon"], ["vamo", "let's go"], ["vamos", "let's go"],
+        ["bjs", "kisses"], ["beijos", "kisses"],
+        ["bagulho", "stuff"], ["fds", "weekend"], ["final de semana", "weekend"],
+        ["boa", "nice"], ["boaa", "nice"], ["tá", "it is"], ["ta", "it is"]
+    ];
 
-    function systemPrompt(target) {
-        var extra = String(setting("glossary") || "").trim();
-        return [
-            "You translate Discord chat messages for a Brazilian Portuguese / English bilingual group.",
-            "Translate the user's message into: " + target + ".",
-            "Rules:",
-            "- Sound like a real person chatting on Discord: short, casual, natural. Never formal or literal.",
-            "- Use the target language's everyday slang, jokes and abbreviations when the original has them.",
-            "- Preserve the speaker's intent and conversational context: distinguish playful teasing, sarcasm, joking, casual chat and genuine disagreement when the wording gives clues.",
-            "- Keep the same tone, energy, teasing, swear-word intensity and line breaks. Do not make a joke sound hostile or an argument sound friendly.",
-            "- NEVER change Discord mentions (<@id>, <#id>, <@&id>), custom emoji (<:name:id>, <a:name:id>), links, URLs, code blocks, inline code or regular emojis.",
-            "- Preserve Markdown formatting and punctuation where possible. Do not add explanations or invent context.",
-            "- If the message is ALREADY in the target language, output it EXACTLY as received.",
-            "- Output ONLY the translated text. No quotes, no labels, no explanation.",
-            "Common slang pairs (use naturally, never force them):",
-            BASE_GLOSSARY
-        ].concat(extra ? ["The user's own glossary (follow it when relevant):", extra] : []).join("\n");
+    // Gírias/abreviações EN -> PT-BR
+    var EN_PT = [
+        ["lmao", "kkkk"], ["lol", "kk"], ["hahaha", "kkkk"], ["haha", "kk"], ["hehe", "kk"],
+        ["brb", "já volto"], ["wtf", "q merda"], ["omg", "nossa"], ["oof", "nossa"], ["smh", "nossa"],
+        ["idk", "nsei"], ["dunno", "nsei"], ["idc", "não me importo"],
+        ["tbh", "falando a verdade"], ["ngl", "pelo amor"], ["irl", "na vida real"],
+        ["gg", "boa"], ["np", "sem prob"],
+        ["u", "vc"], ["ur", "seu"],
+        ["pls", "pfv"], ["please", "pfv"], ["gonna", "vou"], ["wanna", "quer"],
+        ["sus", "suspeito"], ["no cap", "sem brincadeira"], ["cap", "fake"],
+        ["bro", "mano"], ["bruh", "cara"], ["dude", "cara"], ["man", "mn"],
+        ["nice", "boa"], ["cool", "boa"], ["sick", "brabo"], ["dope", "foda"], ["chill", "dboa"], ["lit", "brabo"],
+        ["thx", "vlw"], ["thanks", "vlw"], ["thank you", "vlw"], ["ty", "vlw"],
+        ["see ya", "flw"], ["cya", "flw"], ["gn", "boa noite"], ["gm", "bom dia"],
+        ["sorry", "desculpa"], ["damn", "caralho"], ["shit", "merda"],
+        ["weekend", "fds"], ["hangout", "rolê"], ["joke", "zoeira"], ["kidding", "zoando"],
+        ["asap", "logo"], ["afk", "ausente"], ["ikr", "né"],
+        ["ily", "te amo"], ["love u", "te amo"], ["wyd", "o que ta fazendo"], ["wya", "onde vc tá"],
+        ["yeah", "sim"], ["yep", "sim"], ["nope", "não"]
+    ];
+
+    function escapeRe(text) {
+        return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     }
 
-    function cleanTranslation(text) {
-        var out = String(text || "").trim();
-        var quoted = out.match(/^["'“”]([\s\S]*)["'“”]$/);
-        if (quoted) out = quoted[1].trim();
-        out = out.replace(/^(?:translation|tradu[cç][aã]o)\s*:\s*/i, "");
-        return out.trim();
+    function sortedDict(pairs) {
+        return pairs.slice().sort(function (a, b) { return b[0].length - a[0].length; });
     }
+    var PT_EN_SORTED = sortedDict(PT_EN);
+    var EN_PT_SORTED = sortedDict(EN_PT);
 
-    /** Alguns provedores nao devolvem choices[0].message.content: aceita os formatos mais comuns */
-    function extractApiText(data) {
-        if (!data) return "";
-        var choice = data.choices && data.choices[0];
-        var msg = choice && (choice.message || choice.delta);
-        var content = msg && msg.content;
-        if (Array.isArray(content)) {
-            content = content.map(function (part) {
-                if (typeof part === "string") return part;
-                return (part && (part.text || part.content)) || "";
-            }).join("");
-        }
-        if (content) return String(content);
-        if (msg && typeof msg.text === "string" && msg.text) return msg.text;
-        if (typeof data.content === "string" && data.content) return data.content;
-        if (Array.isArray(data.content)) {
-            return data.content.map(function (part) { return (part && part.text) || ""; }).join("");
-        }
-        var candidate = data.candidates && data.candidates[0] && data.candidates[0].content;
-        if (candidate && Array.isArray(candidate.parts)) {
-            return candidate.parts.map(function (part) { return part.text || ""; }).join("");
-        }
-        if (typeof data.output_text === "string" && data.output_text) return data.output_text;
-        return "";
-    }
-
-    function shortJson(value) {
-        try { return String(JSON.stringify(value)).slice(0, 240); }
-        catch (e) { return String(value).slice(0, 240); }
-    }
-
-    function translate(text, target) {
-        var key = String(setting("apiKey") || "").trim();
-        if (!key) {
-            if (!warnedKey) {
-                warnedKey = true;
-                toast("🌐 Coloque sua chave de API nas configurações do Slang Translate", "CircleXIcon-primary");
-            }
-            return Promise.reject(new Error("Chave de API não configurada"));
-        }
-        if (Date.now() < cooldownUntil) return Promise.reject(new Error("Tradução pausada após falhas"));
-
-        var base = String(setting("apiBase") || "https://api.openai.com/v1").replace(/\/+$/, "");
-        var model = String(setting("model") || "gpt-4o-mini").trim() || "gpt-4o-mini";
-        var body = {
-            model: model,
-            temperature: 0.7,
-            // Modelos de "raciocinio" podem gastar todos os tokens antes de responder
-            max_tokens: Math.min(4096, Math.max(512, Math.ceil(text.length * 3))),
-            messages: [
-                { role: "system", content: systemPrompt(target) },
-                { role: "user", content: text }
-            ]
-        };
-
-        return fetch(base + "/chat/completions", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
-            body: JSON.stringify(body)
-        }).then(function (res) {
-            return res.json().catch(function () { return {}; }).then(function (data) {
-                if (!res.ok) {
-                    throw new Error((data && data.error && data.error.message) || ("HTTP " + res.status + " " + shortJson(data)));
-                }
-                var out = cleanTranslation(extractApiText(data));
-                if (!out) {
-                    // Mostra o corpo da resposta para descobrir se é modelo de raciocinio, base errada etc.
-                    throw new Error("Resposta vazia da API (modelo " + model + "). Veja base/modelo. Resposta: " + shortJson(data));
-                }
-                failures = 0;
-                return out;
+    /** Troca cada gíria por um marcador; o Google não mexe nos marcadores */
+    function maskSlang(text, dict) {
+        var map = {};
+        var n = 0;
+        var out = String(text);
+        for (var i = 0; i < dict.length; i++) {
+            var src = dict[i][0], dst = dict[i][1];
+            var re = new RegExp("(^|[^\\w])(" + escapeRe(src) + ")(?!\\w)", "gi");
+            out = out.replace(re, function (full, prefix, word) {
+                var token = "QZSL" + (n++) + "ZQ";
+                var upper = word[0] === word[0].toUpperCase() && word[0] !== word[0].toLowerCase();
+                map[token] = upper ? dst.charAt(0).toUpperCase() + dst.slice(1) : dst;
+                return prefix + token;
             });
-        }).catch(function (e) {
-            failures++;
-            if (failures >= 3) {
-                cooldownUntil = Date.now() + 60000;
-                failures = 0;
-                toast("🌐 API falhou 3x; pausado por 1 min", "CircleXIcon-primary");
-            }
-            throw e;
+        }
+        return { text: out, map: map };
+    }
+
+    function unmask(text, map) {
+        return String(text).replace(/QZSL(\d+)ZQ/gi, function (full) {
+            return map[full.toUpperCase()] || map[full] || full;
         });
     }
 
-    // Translate only ordinary text. Keep code, mentions, custom emoji and URLs byte-for-byte.
+    /** Endpoint gratuito que o próprio Endcord usa; nenhuma chave necessária */
+    function googleTranslate(text, to) {
+        var query = [
+            ["params.client", "gtx"],
+            ["dataTypes", "TRANSLATION"],
+            ["key", "AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA"],
+            ["query.sourceLanguage", "auto"],
+            ["query.targetLanguage", to],
+            ["query.text", text]
+        ].map(function (pair) {
+            return encodeURIComponent(pair[0]) + "=" + encodeURIComponent(pair[1]);
+        }).join("&");
+        return fetch("https://translate-pa.googleapis.com/v1/translate?" + query).then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+                if (!res.ok || typeof data.translation !== "string" || !data.translation.trim()) {
+                    throw new Error("Google Translate " + res.status);
+                }
+                return data.translation;
+            });
+        });
+    }
+
+    var warnedNetwork = false;
+
+    /** target: "en" (PT->EN) ou "pt" (EN->PT) */
+    function translate(text, target) {
+        var to = target === "pt" ? "pt" : "en";
+        var masked = maskSlang(text, to === "en" ? PT_EN_SORTED : EN_PT_SORTED);
+        if (!setting("useGoogle")) return Promise.resolve(unmask(masked.text, masked.map));
+        return googleTranslate(masked.text, to).then(function (out) {
+            return unmask(out, masked.map);
+        }).catch(function (e) {
+            if (!warnedNetwork) {
+                warnedNetwork = true;
+                toast("🌐 Google falhou; usando só o dicionário", "CircleXIcon-primary");
+            }
+            return unmask(masked.text, masked.map);
+        });
+    }
+
+    /** Traduz só texto normal; menções, emoji, links e código ficam byte a byte */
     function translatePreserving(text, target) {
         var protectedPattern = /(```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s<>]+|<@!?\d+>|<@&\d+>|<#\d+>|<a?:[\w~]+:\d+>)/g;
         var parts = String(text).split(protectedPattern);
@@ -234,7 +235,7 @@
             var content = data.content.trim();
             if (!content || content.length > 2000 || content.charAt(0) === "/") return Promise.resolve();
             if (/^```/.test(content)) return Promise.resolve();
-            return translatePreserving(content, "American English with natural informal slang and abbreviations").then(function (out) {
+            return translatePreserving(content, "en").then(function (out) {
                 if (out && out !== data.content) data.content = out;
             }).catch(function (e) {
                 log.error("não foi possível traduzir a mensagem enviada", e);
@@ -319,7 +320,7 @@
             if (cached === undefined) {
                 translations.set(key, null);
                 if (inflight.has(key)) return;
-                var job = translatePreserving(content, "Brazilian Portuguese with natural BR slang and abbreviations")
+                var job = translatePreserving(content, "pt")
                     .then(function (out) {
                         if (out && out !== content) {
                             translations.set(key, out);
@@ -471,7 +472,7 @@
 
         function test() {
             toast("🌐 Testando a API...");
-            translate("o que ta rolando mn? kk", "English with natural informal slang and abbreviations")
+            translate("o que ta rolando mn? kk", "en")
                 .then(function (out) {
                     vd.ui.alerts.showConfirmationAlert({
                         title: "Slang Translate · teste",
@@ -505,18 +506,17 @@
             ),
 
             h(View, { style: { backgroundColor: "#313338", borderRadius: 14, padding: 14, marginTop: 14 } },
-                h(Text, { style: { color: "#f2f3f5", fontSize: 15, fontWeight: "700" } }, "API (OpenAI-compatible)"),
-                h(Text, { style: { color: "#b5bac1", fontSize: 12, marginTop: 3 } }, "Sua chave fica salva só no app. Use OpenAI, Groq, DeepSeek, OpenRouter, Gemini compatível etc."),
-                h(Field, { label: "Chave de API", value: setting("apiKey"), secure: true, placeholder: "sk-...", onChange: function (v) { store.apiKey = v; warnedKey = false; cooldownUntil = 0; } }),
-                h(Field, { label: "Endereço da API", value: setting("apiBase"), placeholder: "https://api.openai.com/v1", onChange: function (v) { store.apiBase = v; } }),
-                h(Field, { label: "Modelo", value: setting("model"), placeholder: "gpt-4o-mini", onChange: function (v) { store.model = v; } }),
-                h(Field, {
-                    label: "Glossário extra (opcional)",
-                    value: setting("glossary"),
-                    multiline: true,
-                    placeholder: "ex.: brabo = sick, dboa = chill",
-                    onChange: function (v) { store.glossary = v; }
+                h(Text, { style: { color: "#f2f3f5", fontSize: 15, fontWeight: "700" } }, "Tradução sem chave"),
+                h(Text, { style: { color: "#b5bac1", fontSize: 12, marginTop: 3, lineHeight: 17 } },
+                    "Dicionário local de gírias PT↔EN + Google Translate gratuito (o mesmo usado pelo Endcord). Nenhuma chave de API é necessária."),
+                h(SwitchRow, {
+                    label: "Usar Google Translate",
+                    sub: "Desligado = só o dicionário local, funciona até offline",
+                    value: !!setting("useGoogle"),
+                    onChange: function (v) { store.useGoogle = v; }
                 }),
+                h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 8, lineHeight: 16 } },
+                    "Exemplos: kk→lol, vlw→thx, brabo→sick, blz→ok, dboa→chill, mn→bro, lol→kk, brb→já volto, wtf→q merda, u→vc, np→sem prob."),
                 h(Pressable, {
                     onPress: test,
                     style: { backgroundColor: "#5865f2", borderRadius: 10, paddingVertical: 12, alignItems: "center", marginTop: 16 }
@@ -524,7 +524,7 @@
             ),
 
             h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 16, lineHeight: 16 } },
-                "Dica: se a API falhar 3 vezes seguidas, o plugin pausa por 1 minuto. Mensagens já traduzidas ficam em cache até você reabrir o app.")
+                "Se o Google falhar, o plugin usa só o dicionário e avisa uma vez. Mensagens já traduzidas ficam em cache até você reabrir o app.")
         );
     }
 

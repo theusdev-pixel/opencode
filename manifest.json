@@ -1,6 +1,6 @@
 {
-  "name": "Slang Translate",
-  "description": "PT-BR com gírias -> inglês americano informal ao enviar; inglês -> PT-BR ao receber; botão de ativação e preview antes do envio.",
+  "name": "Slang Translate (sem chave)",
+  "description": "PT-BR com girias -> EN informal e EN -> PT-BR sem API key: dicionario local + Google Translate gratuito, botao na barra de chat",
   "authors": [
     {
       "name": "voce",
@@ -8,7 +8,7 @@
     }
   ],
   "main": "index.js",
-  "hash": "5ced2161ce1f4e49a3cb0f8087d2f1a3bff257346de4cfdd881c5921022dc42a",
+  "hash": "185cd699bebf8c13fd1457c8c5859fca14d338a21b66c4241b9619d063b38359",
   "vendetta": {
     "icon": "LanguageIcon"
   }
