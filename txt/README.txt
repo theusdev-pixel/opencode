@@ -1,47 +1,78 @@
-# Slang Translate — versão sem chave (Endcord Mobile)
+# Slang Translate (sem chave) — Endcord Mobile
 
-Traduz **PT-BR com gírias → EN informal** ao enviar e **EN → PT-BR com gírias** ao receber,
-**sem precisar de API key**. Usa dois mecanismos:
+Plugin para traduzir a conversa **PT-BR ↔ EN com gírias, sem precisar de API key**.
 
-1. **Dicionário local** de gírias/abreviações (`kk→lol`, `vlw→thx`, `brabo→sick`, `lol→kk`, `brb→já volto`, `u→vc`, …).
-2. **Google Translate gratuito**, o mesmo endpoint que o próprio Endcord usa, para o resto do texto.
+## O que mudou nesta versão
 
-As gírias são trocadas por marcadores antes de mandar pro Google, então elas não são "detonadas"
-pela tradução automática. Depois os marcadores são trocados de volta.
+- **Dicionário editável nos dois sentidos**: você adiciona suas próprias gírias nas configurações, uma por linha no formato `origem=destino`. Seus termos têm prioridade sobre os nativos.
+- **Dicionário nativo ampliado** (~270 termos/expressões entre PT→EN e EN→PT).
+- **Tradução automática corrigida**: agora tenta dois endpoints (o clássico `translate.googleapis.com` e o `translate-pa.googleapis.com` usado pelo próprio Endcord), com timeout e fallback. Se a internet falhar, usa só o dicionário.
+- **Detecção automática de idioma**: não traduz PT→PT nem EN→EN.
+- **Preview removido**: a mensagem traduzida é enviada direto, sem pedir confirmação.
+- Botão **🌐** na barra de chat para ligar/desligar tudo.
 
-## Recursos
+## Como funciona
 
-- Botão **🌐** na barra de mensagem para ligar/desligar tudo.
-- Envio: PT-BR → inglês informal, com **preview** opcional antes de enviar.
-- Recebimento: tradução aparece abaixo da mensagem original.
-- **Modo offline:** desligando "Usar Google Translate", o plugin usa só o dicionário local — funciona sem internet.
-- Se o Google falhar, cai automaticamente para o dicionário e avisa uma vez.
+1. As gírias conhecidas são trocadas por marcadores (`QZSL0ZQ`), para o tradutor não estragar o slang.
+2. O texto vai para o Google Translate (sem chave) no idioma de destino.
+3. Os marcadores voltam para as gírias correspondentes.
+4. Se o Google falhar, o plugin usa apenas o dicionário local e avisa uma vez.
+
+Envio: **PT-BR → inglês informal**. Recebimento: **inglês → PT-BR**, mostrado abaixo da mensagem original.
 
 ## Instalação
 
-1. Coloque `index.js` e `manifest.json` na raiz de um repositório GitHub.
-2. No Endcord: **Configurações → Plugins → Adicionar plugin**, com a URL terminando em `/`:
-   ```
-   https://raw.githubusercontent.com/SEU_USUARIO/SEU_REPO/main/
-   ```
-3. Ative **Slang Translate (sem chave)** e toque em **Testar tradução** nas configurações.
+No Endcord Mobile: **Configurações → Plugins → Adicionar plugin** e cole a URL terminando em `/`:
 
-Não há campo de chave, endereço ou modelo. O dicionário já vem embutido.
+```
+https://raw.githubusercontent.com/theusdev-pixel/opencode/main/
+```
+
+Ative **Slang Translate (sem chave)**. Nas configurações você pode:
+
+- editar os dicionários PT→EN e EN→PT;
+- ligar/desligar a tradução online e a detecção automática;
+- escolher traduzir envio, recebimento e/ou suas próprias mensagens;
+- tocar em **Testar tradução**.
+
+## Formato do dicionário
+
+PT → EN (campo "Suas gírias PT → EN"):
+
+```
+kk=lol
+vlw=thx
+brabo=sick
+meu termo=my term
+```
+
+EN → PT (campo "Suas gírias EN → PT"):
+
+```
+lol=kk
+brb=já volto
+np=sem prob
+my term=meu termo
+```
+
+Uma entrada por linha, separada por `=`. Linhas inválidas são ignoradas.
 
 ## Atualizar depois de editar
 
-Sempre que mudar `index.js`, recalcule o hash:
+A automação `Sync Slang Translate → opencode` observa a pasta
+`Download/endcord-slang-translator-nokey/` a cada 5 minutos, recalcula o hash do `index.js`
+e faz commit/push automaticamente. Se quiser fazer na mão:
 
 ```sh
 sha256sum index.js
 ```
 
-E cole o resultado no campo `hash` do `manifest.json`. Depois use **Refetch** ou reinicie o app.
+Cole o resultado no campo `hash` do `manifest.json`, depois use **Refetch** no plugin.
 
 ## Limites
 
-- A tradução "cheia" depende do Google Translate; o dicionário sozinho traduz só as gírias cadastradas.
+- O dicionário sozinho traduz só o que está cadastrado; a tradução completa depende do Google.
+- Termos muito curtos podem ser ignorados se não formarem palavra isolada.
 - Mensagens com mais de 2000 caracteres, comandos `/` e blocos de código são ignorados no envio.
 - Menções, emojis personalizados, links e código são preservados.
 - Traduções recebidas ficam em cache até reiniciar o app.
-- Dicionário é limitado: se uma gíria sua não estiver na lista, ela passa pelo Google e pode sair literal.

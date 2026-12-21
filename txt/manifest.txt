@@ -1,6 +1,6 @@
 {
   "name": "Slang Translate (sem chave)",
-  "description": "PT-BR com girias -> EN informal e EN -> PT-BR sem API key: dicionario local + Google Translate gratuito, botao na barra de chat",
+  "description": "Dicionario PT<->EN editavel com giras + traducao automatica sem API key, deteccao de idioma e botao na barra de chat",
   "authors": [
     {
       "name": "voce",
@@ -8,7 +8,7 @@
     }
   ],
   "main": "index.js",
-  "hash": "185cd699bebf8c13fd1457c8c5859fca14d338a21b66c4241b9619d063b38359",
+  "hash": "bbdf11bc7e87ba47f04845bc61d952e6a4d1beca36548c6dee0f85f6a37979d6",
   "vendetta": {
     "icon": "LanguageIcon"
   }
