@@ -5,7 +5,7 @@ Plugin para traduzir a conversa **PT-BR ↔ EN com gírias, sem precisar de API 
 ## O que mudou nesta versão
 
 - **Dicionário editável nos dois sentidos**: você adiciona suas próprias gírias nas configurações, uma por linha no formato `origem=destino`. Seus termos têm prioridade sobre os nativos.
-- **Dicionário nativo grande e detalhado:** 454 termos/expressões PT→EN e 517 EN→PT, organizados por categoria (risos, saudações, despedidas, handling, perguntas, elogios, xingamentos, humor, tempo, gamer/internet, relacionamento, dinheiro, estudo/trabalho, comida e expressões úteis). As cópias legíveis estão em `dicionario-pt-en.txt` e `dicionario-en-pt.txt`.
+- **Dicionário nativo grande e detalhado:** 454 termos/expressões PT→EN e 517 EN→PT, organizados por categoria (risos, saudações, despedidas, handling, perguntas, elogios, xingamentos, humor, tempo, gamer/internet, relacionamento, dinheiro, estudo/trabalho, comida e expressões úteis). As cópias legíveis estão em `txt/dicionario-pt-en.txt` e `txt/dicionario-en-pt.txt`.
 - **Tradução automática corrigida**: agora tenta dois endpoints (o clássico `translate.googleapis.com` e o `translate-pa.googleapis.com` usado pelo próprio Endcord), com timeout e fallback. Se a internet falhar, usa só o dicionário.
 - **Detecção automática de idioma**: não traduz PT→PT nem EN→EN.
 - **Preview removido**: a mensagem traduzida é enviada direto, sem pedir confirmação.
