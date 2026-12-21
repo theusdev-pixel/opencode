@@ -1,6 +1,6 @@
 {
   "name": "Slang Translate (sem chave)",
-  "description": "Dicionario PT<->EN editavel com giras + traducao automatica sem API key, deteccao de idioma e botao na barra de chat",
+  "description": "Dicionario grande PT<->EN com 450+ giras por lado, editavel, + traducao automatica sem API key e deteccao de idioma",
   "authors": [
     {
       "name": "voce",
@@ -8,7 +8,7 @@
     }
   ],
   "main": "index.js",
-  "hash": "bbdf11bc7e87ba47f04845bc61d952e6a4d1beca36548c6dee0f85f6a37979d6",
+  "hash": "1986d10569b844097e3dfaacb27f7a94de71ac7a2c17c4020c56aaffae170b8e",
   "vendetta": {
     "icon": "LanguageIcon"
   }
