@@ -28,7 +28,8 @@
         mode: "offline",
         apiKey: "",
         apiBaseUrl: "https://openrouter.ai/api/v1/chat/completions",
-        apiModel: "openai/gpt-4o-mini",
+        apiModel: "google/gemma-4-26b-a4b-it:free",
+        apiCacheData: "",
         autoDetect: true,
         dictPTEN: "",
         dictENPT: ""
@@ -41,6 +42,21 @@
     var warnedNetwork = false;
     var ChatButton = null;
     var LanguageIcon = null;
+
+    // Cache de traduções da IA (memória + disco), limite de concorrência e timeout curto
+    var API_TIMEOUT_MS = 10000;
+    var API_CACHE_MAX = 250;
+    var apiCache = new Map();
+    var apiCacheSignature = "";
+    var apiCacheTimer = null;
+    var apiInflight = new Map();
+    var apiControllers = new Set();
+    var API_RECV_MAX = 2;
+    var API_SEND_MAX = 3;
+    var apiSendQueue = [];
+    var apiRecvQueue = [];
+    var apiSendActive = 0;
+    var apiRecvActive = 0;
 
     // ---------------------------------------------------------------- helpers
 
@@ -7830,17 +7846,158 @@ var BUILTIN_EN_PT_RAW = [
 
     // --------------------------------------------------------- online translation
 
-    function withTimeout(promise, ms) {
+    function hashStr(text) {
+        var h = 5381;
+        var str = String(text || "");
+        for (var i = 0; i < str.length; i++) {
+            h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+        }
+        return (h >>> 0).toString(36);
+    }
+
+    function apiConfigSignature() {
+        var dictSig = hashStr(String(setting("dictPTEN") || "") + "\u0000" + String(setting("dictENPT") || ""));
+        return hashStr(String(setting("apiBaseUrl") || "") + "\u0000" + String(setting("apiModel") || "") + "\u0000" + dictSig);
+    }
+
+    function saveApiCacheNow() {
+        if (apiCacheTimer) { clearTimeout(apiCacheTimer); apiCacheTimer = null; }
+        try {
+            var entries = [];
+            apiCache.forEach(function (value, key) { entries.push([key, value]); });
+            store.apiCacheData = JSON.stringify({ sig: apiCacheSignature, entries: entries });
+        } catch (e) { /* cache é opcional */ }
+    }
+
+    function scheduleSaveApiCache() {
+        if (apiCacheTimer) return;
+        apiCacheTimer = setTimeout(function () {
+            apiCacheTimer = null;
+            saveApiCacheNow();
+        }, 1200);
+    }
+
+    function syncApiCache() {
+        var sig = apiConfigSignature();
+        if (sig !== apiCacheSignature) {
+            apiCacheSignature = sig;
+            apiCache.clear();
+            scheduleSaveApiCache();
+        }
+        return sig;
+    }
+
+    function loadApiCache() {
+        apiCache.clear();
+        apiCacheSignature = apiConfigSignature();
+        var raw = String(setting("apiCacheData") || "");
+        if (!raw) return;
+        try {
+            var data = JSON.parse(raw);
+            if (!data || data.sig !== apiCacheSignature || !Array.isArray(data.entries)) return;
+            data.entries.slice(-API_CACHE_MAX).forEach(function (pair) {
+                if (pair && typeof pair[0] === "string" && typeof pair[1] === "string" && pair[1]) {
+                    apiCache.set(pair[0], pair[1]);
+                }
+            });
+        } catch (e) { /* cache corrompido: ignora */ }
+    }
+
+    function apiCacheGet(key) {
+        if (!apiCache.has(key)) return undefined;
+        var value = apiCache.get(key);
+        apiCache.delete(key);
+        apiCache.set(key, value);
+        return value;
+    }
+
+    function apiCacheSet(key, value) {
+        if (!value) return;
+        apiCache.delete(key);
+        apiCache.set(key, value);
+        while (apiCache.size > API_CACHE_MAX) {
+            var oldest = apiCache.keys().next().value;
+            if (oldest === undefined) break;
+            apiCache.delete(oldest);
+        }
+        scheduleSaveApiCache();
+    }
+
+    function pumpApiQueue() {
+        while (apiSendQueue.length && apiSendActive < API_SEND_MAX) {
+            (function (entry) {
+                apiSendActive++;
+                Promise.resolve().then(entry.fn).then(function (value) {
+                    apiSendActive--;
+                    entry.resolve(value);
+                    pumpApiQueue();
+                }, function (err) {
+                    apiSendActive--;
+                    entry.reject(err);
+                    pumpApiQueue();
+                });
+            })(apiSendQueue.shift());
+        }
+        while (apiRecvQueue.length && apiRecvActive < API_RECV_MAX) {
+            (function (entry) {
+                apiRecvActive++;
+                Promise.resolve().then(entry.fn).then(function (value) {
+                    apiRecvActive--;
+                    entry.resolve(value);
+                    pumpApiQueue();
+                }, function (err) {
+                    apiRecvActive--;
+                    entry.reject(err);
+                    pumpApiQueue();
+                });
+            })(apiRecvQueue.shift());
+        }
+    }
+
+    /** Fila da API: envios têm prioridade e recebidas não inundam o provedor (máx. 2 por vez) */
+    function enqueueApi(fn, priority) {
+        return new Promise(function (resolve, reject) {
+            var entry = { fn: fn, resolve: resolve, reject: reject };
+            if (priority) apiSendQueue.push(entry);
+            else apiRecvQueue.unshift(entry);
+            pumpApiQueue();
+        });
+    }
+
+    function apiFetch(url, options, ms) {
+        var controller = null;
+        if (typeof AbortController !== "undefined") {
+            try {
+                controller = new AbortController();
+                options.signal = controller.signal;
+                apiControllers.add(controller);
+            } catch (e) { controller = null; }
+        }
         return new Promise(function (resolve, reject) {
             var done = false;
             var timer = setTimeout(function () {
-                if (!done) { done = true; reject(new Error("timeout")); }
+                if (done) return;
+                done = true;
+                if (controller) { try { controller.abort(); } catch (e) { /* ignore */ } }
+                reject(new Error("timeout"));
             }, ms);
-            promise.then(function (value) {
-                if (!done) { done = true; clearTimeout(timer); resolve(value); }
-            }, function (error) {
-                if (!done) { done = true; clearTimeout(timer); reject(error); }
+            fetch(url, options).then(function (res) {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                resolve(res);
+            }, function (err) {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                reject(err);
             });
+        }).then(function (res) {
+            if (controller) apiControllers.delete(controller);
+            return res;
+        }, function (err) {
+            if (controller) apiControllers.delete(controller);
+            throw err;
         });
     }
 
@@ -7854,15 +8011,13 @@ var BUILTIN_EN_PT_RAW = [
 
     function apiSystemPrompt(mode) {
         if (mode === "send") {
-            return "You are a translation engine. Translate the user's Brazilian Portuguese message into natural, informal English. "
-                + "Keep slang, tone, humor, emojis and message length; use common internet slang when appropriate. "
-                + "Do not answer, explain or add anything: return only the translation. "
-                + "Preserve placeholders like [[0]] and [[1]] exactly, plus punctuation, line breaks and capitalization.";
+            return "Translate the user's Brazilian Portuguese message into natural, informal English. "
+                + "Keep slang, tone, humor and emojis. Preserve placeholders like [[0]] exactly, plus punctuation and line breaks. "
+                + "Do not answer or explain: output only the translation.";
         }
-        return "You are a translation engine. Translate the user's English message into natural, informal Brazilian Portuguese (PT-BR). "
-            + "Keep slang, tone, humor, emojis and message length; use common Brazilian internet slang when appropriate. "
-            + "Do not answer, explain or add anything: return only the translation. "
-            + "Preserve placeholders like [[0]] and [[1]] exactly, plus punctuation, line breaks and capitalization.";
+        return "Translate the user's English message into natural, informal Brazilian Portuguese (PT-BR). "
+            + "Keep slang, tone, humor and emojis. Preserve placeholders like [[0]] exactly, plus punctuation and line breaks. "
+            + "Do not answer or explain: output only the translation.";
     }
 
     function extractApiText(data) {
@@ -7900,39 +8055,43 @@ var BUILTIN_EN_PT_RAW = [
         if (!key) return Promise.reject(new Error("Configure a API Key (OpenRouter ou provedor compatível)"));
         if (!model) return Promise.reject(new Error("Configure o modelo da API"));
         var url = apiEndpoint();
+        var textLength = String(text).length;
         var body = {
             model: model,
             messages: [
                 { role: "system", content: apiSystemPrompt(mode) },
                 { role: "user", content: String(text) }
             ],
-            temperature: 0.2
+            temperature: 0.2,
+            max_tokens: Math.max(256, Math.min(1024, Math.ceil(textLength * 2) + 32))
         };
-        return withTimeout(
-            fetch(url, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": "Bearer " + key
-                },
-                body: JSON.stringify(body)
-            }).then(function (res) {
-                return res.text().then(function (raw) {
-                    var data = null;
-                    try { data = raw ? JSON.parse(raw) : null; } catch (e) { /* resposta não-JSON */ }
-                    if (!res.ok) {
-                        var msg = data && data.error && (data.error.message || data.error);
-                        if (msg && typeof msg !== "string") msg = JSON.stringify(msg);
-                        throw new Error(msg ? String(msg) : ("Erro HTTP " + res.status));
-                    }
-                    if (!data) throw new Error("Resposta inválida da API");
-                    var out = cleanApiOutput(extractApiText(data));
-                    if (!out) throw new Error("A API retornou uma tradução vazia");
-                    return out;
-                });
-            }),
-            35000
-        );
+        // No OpenRouter, prefere o provedor com menor latência para o modelo escolhido
+        var host = (url.match(/^https?:\/\/([^\/]+)/i) || [])[1] || "";
+        if (/(^|\.)openrouter\.ai$/i.test(host)) {
+            body.provider = { sort: "latency", allow_fallbacks: true };
+        }
+        return apiFetch(url, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + key
+            },
+            body: JSON.stringify(body)
+        }, API_TIMEOUT_MS).then(function (res) {
+            return res.text().then(function (raw) {
+                var data = null;
+                try { data = raw ? JSON.parse(raw) : null; } catch (e) { /* resposta não-JSON */ }
+                if (!res.ok) {
+                    var msg = data && data.error && (data.error.message || data.error);
+                    if (msg && typeof msg !== "string") msg = JSON.stringify(msg);
+                    throw new Error(msg ? String(msg) : ("Erro HTTP " + res.status));
+                }
+                if (!data) throw new Error("Resposta inválida da API");
+                var out = cleanApiOutput(extractApiText(data));
+                if (!out) throw new Error("A API retornou uma tradução vazia");
+                return out;
+            });
+        });
     }
 
     /** mode: "send" (alvo en) ou "receive" (alvo pt) */
@@ -7952,9 +8111,26 @@ var BUILTIN_EN_PT_RAW = [
 
         // Modo API: aplica só o dicionário do usuário e deixa a IA traduzir com naturalidade
         var userCompiled = to === "en" ? dict.userPtCompiled : dict.userEnCompiled;
-        var input = applyDict(text, userCompiled).text;
-        return translateWithApi(input, mode).then(function (out) {
-            return out || offline();
+        var userApplied = applyDict(text, userCompiled);
+        // Se o dicionário do usuário cobriu a mensagem inteira, não precisa chamar a IA
+        if (userApplied.covered) return Promise.resolve(userApplied.text);
+        var input = userApplied.text;
+
+        var sig = syncApiCache();
+        var cacheKey = sig + "\u0000" + to + "\u0000" + input;
+        var cached = apiCacheGet(cacheKey);
+        if (cached !== undefined) return Promise.resolve(cached);
+        var pending = apiInflight.get(cacheKey);
+        if (pending) return pending;
+
+        var task = enqueueApi(function () {
+            return translateWithApi(input, mode);
+        }, mode === "send").then(function (out) {
+            if (out) {
+                apiCacheSet(cacheKey, out);
+                return out;
+            }
+            return offline();
         }).catch(function (e) {
             if (!warnedNetwork) {
                 warnedNetwork = true;
@@ -7962,7 +8138,12 @@ var BUILTIN_EN_PT_RAW = [
             }
             log.warn("tradução por API falhou, usando dicionário offline", e);
             return offline();
+        }).then(function (result) {
+            apiInflight.delete(cacheKey);
+            return result;
         });
+        apiInflight.set(cacheKey, task);
+        return task;
     }
 
     /** Traduz preservando menções, emoji, links e código via marcadores [[n]] restaurados byte a byte */
@@ -8290,7 +8471,7 @@ var BUILTIN_EN_PT_RAW = [
                 h(Field, {
                     label: "Modelo",
                     value: setting("apiModel"),
-                    placeholder: "openai/gpt-4o-mini",
+                    placeholder: "google/gemma-4-26b-a4b-it:free",
                     onChange: function (v) { store.apiModel = v; warnedNetwork = false; }
                 }),
                 h(Field, {
@@ -8300,7 +8481,9 @@ var BUILTIN_EN_PT_RAW = [
                     onChange: function (v) { store.apiBaseUrl = v; warnedNetwork = false; }
                 }),
                 h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 8, lineHeight: 16 } },
-                    "Exemplos de Base URL:\nOpenRouter: https://openrouter.ai/api/v1/chat/completions\nOpenAI: https://api.openai.com/v1/chat/completions\nGroq: https://api.groq.com/openai/v1/chat/completions\nDeepSeek: https://api.deepseek.com/chat/completions\nGemini (compatível): https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+                    "Exemplos de Base URL:\nOpenRouter: https://openrouter.ai/api/v1/chat/completions\nOpenAI: https://api.openai.com/v1/chat/completions\nGroq: https://api.groq.com/openai/v1/chat/completions\nDeepSeek: https://api.deepseek.com/chat/completions\nGemini (compatível): https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
+                h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 8, lineHeight: 16 } },
+                    "Dica de velocidade: modelos :free sem raciocínio (ex.: google/gemma-4-26b-a4b-it:free) respondem mais rápido. Traduções repetidas ficam em cache e são instantâneas.")
             ) : h(View, { style: { backgroundColor: "#313338", borderRadius: 14, padding: 14, marginTop: 14 } },
                 h(Text, { style: { color: "#f2f3f5", fontSize: 15, fontWeight: "700" } }, "📴 Modo offline"),
                 h(Text, { style: { color: "#b5bac1", fontSize: 12, marginTop: 4, lineHeight: 17 } },
@@ -8347,6 +8530,7 @@ var BUILTIN_EN_PT_RAW = [
     return {
         onLoad: function () {
             initSettings();
+            loadApiCache();
             try { patchSend(); }
             catch (e) { log.error("não foi possível interceptar o envio", e); toast("🌐 Envio: " + e.message, "CircleXIcon-primary"); }
             try { patchRows(); }
@@ -8358,6 +8542,14 @@ var BUILTIN_EN_PT_RAW = [
         onUnload: function () {
             unpatches.slice().forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
             unpatches.length = 0;
+            apiControllers.forEach(function (c) { try { c.abort(); } catch (e) { /* ignore */ } });
+            apiControllers.clear();
+            apiSendQueue.splice(0).forEach(function (e) { try { e.reject(new Error("unloaded")); } catch (err) { /* ignore */ } });
+            apiRecvQueue.splice(0).forEach(function (e) { try { e.reject(new Error("unloaded")); } catch (err) { /* ignore */ } });
+            saveApiCacheNow();
+            apiCache.clear();
+            apiInflight.clear();
+            apiCacheSignature = "";
             translations.clear();
             inflight.clear();
             pendingRedraw.clear();

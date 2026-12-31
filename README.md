@@ -14,7 +14,7 @@ Plugin para traduzir a conversa **PT-BR ↔ EN com gírias**. Agora com **duas o
 Nas configurações do plugin, escolha **🤖 API (OpenRouter)** e preencha:
 
 - **API Key**: sua chave (ex.: `sk-or-v1-...` do OpenRouter).
-- **Modelo**: modelo no formato do provedor. Padrão: `openai/gpt-4o-mini`.
+- **Modelo**: modelo no formato do provedor. Padrão: `google/gemma-4-26b-a4b-it:free` (grátis no OpenRouter e mais rápido que o Gemma 4 31B). Se quiser mais qualidade e não se importar com um pouco mais de latência, use `google/gemma-4-31b-it:free`.
 - **Base URL**: endpoint compatível com OpenAI. Pode colar a URL completa (`.../chat/completions`) ou só a base.
 
 Exemplos de Base URL:
@@ -46,9 +46,10 @@ Escolha **📴 Offline** para usar somente o dicionário local:
 - **Recebimento (EN → PT)**: mostra a tradução em PT-BR abaixo da mensagem original.
 - **Detecção automática de idioma**: não traduz PT→PT nem EN→EN.
 - **Preservação byte a byte**: menções (`<@id>`, `<@&id>`, `<#id>`), emojis personalizados (`<:nome:id>`), URLs, blocos e código inline (`código`) não são alterados.
+- **Velocidade**: traduções da IA ficam em um cache persistente (até 250 frases, por modelo/provedor/dicionário), então frases repetidas são instantâneas. O prompt foi encurtado, a resposta tem limite de tokens, o plugin prefere o provedor de menor latência no OpenRouter e usa timeout de 10s antes de cair no dicionário offline (em vez de 35s). Requisições idênticas simultâneas são compartilhadas.
 - **Dicionário editável**: adicione suas gírias nas configurações, uma por linha no formato `origem=destino`, nos campos PT→EN e EN→PT. Suas entradas têm prioridade sobre as nativas.
 - **Botão 🌐 na barra de chat**: liga/desliga a tradução rapidamente (o mesmo controle de "Tradução ligada" nas configurações).
-- Mensagens recebidas ficam em cache até reiniciar o app.
+- Mensagens recebidas ficam em cache na sessão; traduções da IA também são salvas entre reinícios do app.
 
 ## Instalação
 
