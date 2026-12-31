@@ -13,9 +13,23 @@ Plugin para traduzir a conversa **PT-BR ↔ EN com gírias**. Agora com **duas o
 
 Nas configurações do plugin, escolha **🤖 API (OpenRouter)** e preencha:
 
-- **API Key**: sua chave (ex.: `sk-or-v1-...` do OpenRouter).
-- **Modelo**: modelo no formato do provedor. Padrão: `google/gemma-4-26b-a4b-it:free` (grátis no OpenRouter e mais rápido que o Gemma 4 31B). Se quiser mais qualidade e não se importar com um pouco mais de latência, use `google/gemma-4-31b-it:free`.
+- **API Key**: sua chave (ex.: `sk-or-v1-...` do OpenRouter ou `gsk_...` do Groq).
+- **Modelo**: modelo no formato do provedor. Padrão: `google/gemma-4-26b-a4b-it:free`.
 - **Base URL**: endpoint compatível com OpenAI. Pode colar a URL completa (`.../chat/completions`) ou só a base.
+- **Atalhos de provedor/modelo**: na tela de configurações há botões que preenchem Base URL + Modelo de uma vez:
+  - `OpenRouter grátis 26B` → `google/gemma-4-26b-a4b-it:free`
+  - `OpenRouter grátis 31B` → `google/gemma-4-31b-it:free` (mais qualidade, mesma fila grátis)
+  - `OpenRouter rápido ($)` → `google/gemini-2.5-flash-lite` (pago bem barato, sem fila de modelo free)
+  - `Groq grátis (rápido)` → `llama-3.3-70b-versatile` (plano grátis do Groq, muito mais rápido)
+
+### Dicas de velocidade
+
+O modo API depende do provedor: os modelos `:free` do OpenRouter rodam numa fila compartilhada e podem levar de **5 a 20s** (e têm limite diário de requisições). Se estiver demorando demais:
+
+1. **Mais rápido e grátis:** crie uma chave grátis em `console.groq.com/keys`, toque no atalho **Groq grátis (rápido)** e cole a chave `gsk_...`. O Groq responde em cerca de 0,3–1,5s.
+2. **Rápido no OpenRouter:** se você tem créditos, use o atalho **OpenRouter rápido ($)** (`google/gemini-2.5-flash-lite`). Custa cerca de US$ 0,10 por milhão de tokens de entrada — uma tradução sai por uma fração de centavo.
+3. **Instantâneo:** frases curtas de chat (`oi`, `vlw`, `bom dia`, `hi`, `thanks`, `lol` etc.) e traduções repetidas já em cache não chamam a API; aparecem na hora.
+4. **Diagnóstico:** as configurações mostram "⏱️ Última tradução da IA: X,Xs" e o último erro. O botão **Testar tradução** também mostra o tempo total.
 
 Exemplos de Base URL:
 
@@ -46,7 +60,7 @@ Escolha **📴 Offline** para usar somente o dicionário local:
 - **Recebimento (EN → PT)**: mostra a tradução em PT-BR abaixo da mensagem original.
 - **Detecção automática de idioma**: não traduz PT→PT nem EN→EN.
 - **Preservação byte a byte**: menções (`<@id>`, `<@&id>`, `<#id>`), emojis personalizados (`<:nome:id>`), URLs, blocos e código inline (`código`) não são alterados.
-- **Velocidade**: traduções da IA ficam em um cache persistente (até 250 frases, por modelo/provedor/dicionário), então frases repetidas são instantâneas. O prompt é curto, a resposta tem limite de tokens, o plugin prefere o provedor de menor latência no OpenRouter e usa timeout de 30s (modelos free às vezes demoram; o timeout curto de 10s causava fallback errado). Recebidas rodam no máximo 2 por vez e envios têm prioridade na fila. Requisições idênticas simultâneas são compartilhadas.
+- **Velocidade**: frases curtas conhecidas (`oi`, `vlw`, `bom dia`, `hi`, `thanks`, `lol`...) são traduzidas na hora por um mini-dicionário de chat, sem chamar a API. Traduções da IA ficam em cache persistente (até 250 frases, por modelo/provedor/dicionário), então frases repetidas são instantâneas. O plugin prefere o provedor de menor latência no OpenRouter, usa timeout de 30s, recebidas rodam no máximo 3 por vez e envios têm prioridade na fila. Requisições idênticas simultâneas são compartilhadas. O tempo da última resposta aparece nas configurações.
 - **Dicionário editável**: adicione suas gírias nas configurações, uma por linha no formato `origem=destino`, nos campos PT→EN e EN→PT. Suas entradas têm prioridade sobre as nativas.
 - **Botão 🌐 na barra de chat**: liga/desliga a tradução rapidamente (o mesmo controle de "Tradução ligada" nas configurações).
 - Mensagens recebidas ficam em cache na sessão; traduções da IA também são salvas entre reinícios do app.
@@ -72,7 +86,7 @@ Ative **Slang Translate (sem chave)** e abra as configurações. O padrão agora
 - Modo de tradução: **API (OpenRouter)** ou **Offline**
 - No modo API: API Key, Modelo e Base URL
 - Dicionários personalizados PT→EN e EN→PT
-- **Testar tradução**: mostra o modo atual, o idioma detectado e o resultado
+- **Testar tradução**: mostra o modo atual, o idioma detectado, o resultado e o tempo de resposta
 
 ## Arquivos
 

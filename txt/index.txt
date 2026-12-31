@@ -31,6 +31,7 @@
         apiModel: "google/gemma-4-26b-a4b-it:free",
         apiCacheData: "",
         lastApiError: "",
+        lastApiMs: 0,
         autoDetect: true,
         dictPTEN: "",
         dictENPT: ""
@@ -53,8 +54,16 @@
     var apiCacheTimer = null;
     var apiInflight = new Map();
     var apiControllers = new Set();
-    var API_RECV_MAX = 2;
+    var API_RECV_MAX = 3;
     var API_SEND_MAX = 3;
+
+    // Atalhos de provedor/modelo na tela de configuracoes
+    var PROVIDER_PRESETS = [
+        { label: "OpenRouter grátis 26B", model: "google/gemma-4-26b-a4b-it:free", url: "https://openrouter.ai/api/v1/chat/completions" },
+        { label: "OpenRouter grátis 31B", model: "google/gemma-4-31b-it:free", url: "https://openrouter.ai/api/v1/chat/completions" },
+        { label: "OpenRouter rápido ($)", model: "google/gemini-2.5-flash-lite", url: "https://openrouter.ai/api/v1/chat/completions" },
+        { label: "Groq grátis (rápido)", model: "llama-3.3-70b-versatile", url: "https://api.groq.com/openai/v1/chat/completions" }
+    ];
     var apiSendQueue = [];
     var apiRecvQueue = [];
     var apiSendActive = 0;
@@ -8021,10 +8030,12 @@ var BUILTIN_EN_PT_RAW = [
     function apiSystemPrompt(mode) {
         if (mode === "send") {
             return "Translate the user's Brazilian Portuguese message into natural, informal English. "
+                + "Translate the entire message and do not leave Portuguese words untranslated. "
                 + "Keep slang, tone, humor and emojis. Preserve placeholders like [[0]] exactly, plus punctuation and line breaks. "
                 + "Do not answer or explain: output only the translation.";
         }
         return "Translate the user's English message into natural, informal Brazilian Portuguese (PT-BR). "
+            + "Translate the entire message and do not leave English words untranslated. "
             + "Keep slang, tone, humor and emojis. Preserve placeholders like [[0]] exactly, plus punctuation and line breaks. "
             + "Do not answer or explain: output only the translation.";
     }
@@ -8109,6 +8120,58 @@ var BUILTIN_EN_PT_RAW = [
         });
     }
 
+    // Respostas curtas de chat mais comuns: tradução instantânea e segura, sem chamada de API.
+    // Só vale para mensagem inteira (fora pontuação/emoji nas pontas); o resto continua indo para a IA.
+    var INSTANT_PT_EN = {
+        "oi": "hi", "ola": "hi", "olá": "hi", "eae": "what's up", "e ai": "what's up", "e aí": "what's up",
+        "opa": "yo", "salve": "yo", "fala": "yo", "fala ai": "what's up", "fala aí": "what's up",
+        "bom dia": "good morning", "boa tarde": "good afternoon", "boa noite": "good night",
+        "tudo bem": "all good", "tudo bom": "all good", "tudo bem?": "how are you?",
+        "blz": "ok", "beleza": "ok", "vlw": "thanks", "vlw mn": "thanks bro", "obg": "thanks",
+        "obrigado": "thanks", "obrigada": "thanks", "sim": "yes", "nao": "no", "não": "no",
+        "talvez": "maybe", "claro": "of course", "ctz": "for sure", "vdd": "true",
+        "kk": "lol", "kkk": "lol", "kkkk": "lol", "kkkkk": "lol", "haha": "lol", "hahaha": "lol",
+        "bora": "let's go", "partiu": "let's go", "flw": "see ya", "tchau": "bye",
+        "fechou": "deal", "combinado": "deal", "de boa": "chill", "suave": "chill", "tranquilo": "chill",
+        "top": "nice", "show": "nice", "massa": "cool", "legal": "cool", "mano": "bro", "cara": "dude",
+        "mn": "bro", "sdds": "miss you", "saudade": "miss you", "saudades": "miss you",
+        "que isso": "no way", "serio": "seriously", "sério": "seriously", "demais": "awesome",
+        "pode ser": "sure", "ta bom": "ok", "tá bom": "ok", "ta": "ok", "tá": "ok",
+        "tô indo": "on my way", "to indo": "on my way", "ja volto": "brb", "já volto": "brb",
+        "boa": "nice", "brabo": "sick", "daora": "cool", "dahora": "cool", "irado": "sick"
+    };
+    var INSTANT_EN_PT = {
+        "hi": "oi", "hello": "oi", "hey": "ei", "yo": "salve", "sup": "e aí", "what's up": "e aí", "whats up": "e aí",
+        "good morning": "bom dia", "good afternoon": "boa tarde", "good night": "boa noite",
+        "thanks": "vlw", "thank you": "vlw", "thx": "vlw", "ty": "vlw", "yw": "de nada", "np": "sem prob",
+        "ok": "ok", "okay": "ok", "yes": "sim", "no": "não", "maybe": "talvez", "sure": "pode ser",
+        "of course": "claro", "no problem": "sem problema", "lol": "kkk", "lmao": "kkkk", "haha": "kkk",
+        "idk": "não sei", "i don't know": "não sei", "i dont know": "não sei", "brb": "já volto",
+        "be right back": "já volto", "omw": "tô indo", "on my way": "tô indo", "im back": "voltei",
+        "i'm back": "voltei", "sorry": "desculpa", "my bad": "foi mal", "see you": "flw", "see ya": "flw",
+        "bye": "tchau", "for real": "sério", "fr": "na real", "bet": "fechou", "nice": "boa", "cool": "legal",
+        "great": "ótimo", "same": "mesmo", "me too": "eu também", "true": "vdd", "facts": "verdade",
+        "one sec": "um seg", "one second": "um seg", "good": "bom", "bad": "ruim", "hey there": "e aí",
+        "how are you": "como você tá", "how's it going": "como tá indo", "what's new": "novidades?"
+    };
+
+    function instantPhrase(text, mode) {
+        var source = String(text || "");
+        var m = /^([^0-9A-Za-zÀ-ÖØ-öø-ÿ]*)([0-9A-Za-zÀ-ÖØ-öø-ÿ][\s\S]*?)([^0-9A-Za-zÀ-ÖØ-öø-ÿ]*)$/.exec(source);
+        if (!m) return "";
+        var core = m[2].replace(/\s+/g, " ").trim();
+        var map = mode === "send" ? INSTANT_PT_EN : INSTANT_EN_PT;
+        var dst = map[core.toLowerCase()];
+        if (!dst) return "";
+        var first = core.charAt(0);
+        if (core.length > 1 && core === core.toUpperCase() && /[A-ZÀ-Ý]/.test(core)) {
+            dst = dst.toUpperCase();
+        } else if (first && first === first.toUpperCase() && first !== first.toLowerCase()) {
+            dst = dst.charAt(0).toUpperCase() + dst.slice(1);
+        }
+        return m[1] + dst + m[3];
+    }
+
     /** mode: "send" (alvo en) ou "receive" (alvo pt) */
     function translateText(text, mode) {
         var lang = detectLang(text);
@@ -8129,6 +8192,9 @@ var BUILTIN_EN_PT_RAW = [
         var userApplied = applyDict(text, userCompiled);
         // Se o dicionário do usuário cobriu a mensagem inteira, não precisa chamar a IA
         if (userApplied.covered) return Promise.resolve(userApplied.text);
+        // Respostas curtas de chat conhecidas: instantâneas, sem esperar a API
+        var instant = instantPhrase(text, mode);
+        if (instant) return Promise.resolve(instant);
         var input = userApplied.text;
 
         var sig = syncApiCache();
@@ -8139,7 +8205,11 @@ var BUILTIN_EN_PT_RAW = [
         if (pending) return pending;
 
         var task = enqueueApi(function () {
-            return translateWithApi(input, mode);
+            var t0 = Date.now();
+            return translateWithApi(input, mode).then(function (out) {
+                store.lastApiMs = Math.max(0, Date.now() - t0);
+                return out;
+            });
         }, mode === "send").then(function (out) {
             if (out) {
                 apiCacheSet(cacheKey, out);
@@ -8430,16 +8500,20 @@ var BUILTIN_EN_PT_RAW = [
         function test() {
             toast("🌐 Testando...");
             var sample = "o que ta rolando mn? kk";
+            var t0 = Date.now();
             var job = mode === "api"
                 ? translateWithApi(applyDict(sample, dicts.userPtCompiled).text, "send")
                 : translateText(sample, "send");
             job.then(function (out) {
+                var secs = ((Date.now() - t0) / 1000).toFixed(1).replace(".", ",");
+                if (mode === "api") store.lastApiMs = Math.max(0, Date.now() - t0);
                 vd.ui.alerts.showConfirmationAlert({
                     title: "Slang Translate · teste",
                     content: "Modo: " + (mode === "api" ? "API (IA)" : "Offline (dicionário)") +
                         "\nIdioma detectado: " + langLabel(detectLang(sample)) +
                         "\nPT: " + sample + "\n\nEN: " + out +
-                        "\n\nDicionário: " + dicts.ptEn.length + " PT→EN / " + dicts.enPt.length + " EN→PT",
+                        "\n\nTempo: " + secs + "s" +
+                        "\nDicionário: " + dicts.ptEn.length + " PT→EN / " + dicts.enPt.length + " EN→PT",
                     confirmText: "OK",
                     cancelText: "Fechar",
                     onConfirm: function () { }
@@ -8486,6 +8560,32 @@ var BUILTIN_EN_PT_RAW = [
                     "Funciona com OpenRouter, OpenAI, Groq, DeepSeek, Together, Gemini (endpoint OpenAI), Ollama e outros provedores compatíveis com /chat/completions."),
                 !String(setting("apiKey") || "").trim() ? h(Text, { style: { color: "#f23f43", fontSize: 12, marginTop: 8, fontWeight: "600" } }, "⚠️ Configure a API Key para usar a tradução por IA.") : null,
                 String(setting("lastApiError") || "").trim() ? h(Text, { style: { color: "#f23f43", fontSize: 11, marginTop: 8, lineHeight: 16 } }, "Último erro da API: " + String(setting("lastApiError"))) : null,
+                Number(setting("lastApiMs") || 0) > 0 ? h(Text, { style: { color: "#57f287", fontSize: 11, marginTop: 6, lineHeight: 16 } }, "⏱️ Última tradução da IA: " + (Number(setting("lastApiMs")) / 1000).toFixed(1).replace(".", ",") + "s") : null,
+                h(Text, { style: { color: "#f2f3f5", fontSize: 13, fontWeight: "700", marginTop: 12 } }, "Atalhos de provedor/modelo"),
+                h(View, { style: { flexDirection: "row", flexWrap: "wrap", marginTop: 8 } },
+                    PROVIDER_PRESETS.map(function (p) {
+                        var active = String(setting("apiModel") || "").trim() === p.model;
+                        return h(Pressable, {
+                            key: p.model,
+                            onPress: function () {
+                                store.apiBaseUrl = p.url;
+                                store.apiModel = p.model;
+                                store.lastApiError = "";
+                                warnedNetwork = false;
+                                warnedConfig = false;
+                                syncApiCache();
+                                toast("⚡ " + p.label);
+                            },
+                            style: {
+                                paddingVertical: 8, paddingHorizontal: 10, borderRadius: 9,
+                                backgroundColor: active ? "#5865f2" : "#1e1f22",
+                                marginRight: 6, marginBottom: 6
+                            }
+                        }, h(Text, { style: { color: active ? "#ffffff" : "#b5bac1", fontSize: 12, fontWeight: "600" } }, p.label));
+                    })
+                ),
+                h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 2, lineHeight: 16 } },
+                    "Os modelos :free do OpenRouter entram em fila e podem levar de 5 a 20s (além do limite diário de requisições). Para ser quase instantâneo: use Groq (chave grátis em console.groq.com/keys) ou um modelo pago barato no OpenRouter como google/gemini-2.5-flash-lite."),
                 h(Field, {
                     label: "API Key",
                     value: setting("apiKey"),
@@ -8508,7 +8608,7 @@ var BUILTIN_EN_PT_RAW = [
                 h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 8, lineHeight: 16 } },
                     "Exemplos de Base URL:\nOpenRouter: https://openrouter.ai/api/v1/chat/completions\nOpenAI: https://api.openai.com/v1/chat/completions\nGroq: https://api.groq.com/openai/v1/chat/completions\nDeepSeek: https://api.deepseek.com/chat/completions\nGemini (compatível): https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
                 h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 8, lineHeight: 16 } },
-                    "Dica de velocidade: modelos :free sem raciocínio (ex.: google/gemma-4-26b-a4b-it:free) respondem mais rápido. Traduções repetidas ficam em cache e são instantâneas.")
+                    "Velocidade: frases curtas de chat (oi, vlw, bom dia, hi, thanks, lol...) e traduções repetidas são instantâneas (não chamam a API). Mensagens novas usam a IA; respostas mais rápidas dependem do provedor/modelo escolhido.")
             ) : h(View, { style: { backgroundColor: "#313338", borderRadius: 14, padding: 14, marginTop: 14 } },
                 h(Text, { style: { color: "#f2f3f5", fontSize: 15, fontWeight: "700" } }, "📴 Modo offline"),
                 h(Text, { style: { color: "#b5bac1", fontSize: 12, marginTop: 4, lineHeight: 17 } },

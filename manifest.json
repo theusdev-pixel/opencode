@@ -1,6 +1,6 @@
 {
   "name": "Slang Translate (sem chave)",
-  "description": "Dicionario PT<->EN (3300+ e 4200+ termos) editavel + traducao natural por IA (OpenRouter/provedor compativel, modelo free rapido) ou offline, sem fallback literal errado no modo API, com cache, fila, timeout 30s e migracao automatica do modo offline antigo",
+  "description": "Dicionario PT<->EN (3300+ e 4200+ termos) editavel + traducao natural por IA (OpenRouter/provedor compativel, atalhos Groq/OpenRouter) ou offline, frases curtas instantaneas, cache, fila e timeout 30s, sem fallback literal errado no modo API",
   "authors": [
     {
       "name": "voce",
@@ -8,7 +8,7 @@
     }
   ],
   "main": "index.js",
-  "hash": "674a1eaf1e8142e39b0b08e9345ea3a2126a8f56b6634f82040565ebc477a2f4",
+  "hash": "908e3ab5b4b062a805611fd9d680e37f5bed5a53daa6bcda8b01478781e4f107",
   "vendetta": {
     "icon": "LanguageIcon"
   }
