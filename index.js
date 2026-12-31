@@ -25,11 +25,12 @@
         translateReceived: true,
         skipOwn: true,
         showButton: true,
-        mode: "offline",
+        mode: "api",
         apiKey: "",
         apiBaseUrl: "https://openrouter.ai/api/v1/chat/completions",
         apiModel: "google/gemma-4-26b-a4b-it:free",
         apiCacheData: "",
+        lastApiError: "",
         autoDetect: true,
         dictPTEN: "",
         dictENPT: ""
@@ -40,11 +41,12 @@
     var translations = new Map();
     var inflight = new Map();
     var warnedNetwork = false;
+    var warnedConfig = false;
     var ChatButton = null;
     var LanguageIcon = null;
 
-    // Cache de traduções da IA (memória + disco), limite de concorrência e timeout curto
-    var API_TIMEOUT_MS = 10000;
+    // Cache de traduções da IA (memória + disco), fila e timeout (free models podem demorar)
+    var API_TIMEOUT_MS = 30000;
     var API_CACHE_MAX = 250;
     var apiCache = new Map();
     var apiCacheSignature = "";
@@ -96,11 +98,18 @@
     }
 
     function initSettings() {
+        var oldInstall = store.settingsVersion === undefined || Number(store.settingsVersion) < 2;
         Object.keys(DEFAULTS).forEach(function (key) {
             if (store[key] === undefined || typeof store[key] !== typeof DEFAULTS[key]) {
                 store[key] = DEFAULTS[key];
             }
         });
+        if (oldInstall) {
+            // Versões anteriores usavam "offline" como padrão automático e geravam tradução literal.
+            // Migra para API (quem quiser offline escolhe manualmente nas configurações).
+            store.mode = "api";
+            store.settingsVersion = 2;
+        }
     }
 
     function isOn() { return !!setting("enabled"); }
@@ -8048,12 +8057,18 @@ var BUILTIN_EN_PT_RAW = [
         return out;
     }
 
+    function apiError(message, code) {
+        var err = new Error(message);
+        err.code = code || "api";
+        return err;
+    }
+
     /** Traduz via API compatível com OpenAI (OpenRouter, OpenAI, Groq, DeepSeek, etc.) */
     function translateWithApi(text, mode) {
         var key = String(setting("apiKey") || "").trim();
         var model = String(setting("apiModel") || "").trim();
-        if (!key) return Promise.reject(new Error("Configure a API Key (OpenRouter ou provedor compatível)"));
-        if (!model) return Promise.reject(new Error("Configure o modelo da API"));
+        if (!key) return Promise.reject(apiError("Configure a API Key (OpenRouter ou provedor compatível)", "config"));
+        if (!model) return Promise.reject(apiError("Configure o modelo da API", "config"));
         var url = apiEndpoint();
         var textLength = String(text).length;
         var body = {
@@ -8128,16 +8143,25 @@ var BUILTIN_EN_PT_RAW = [
         }, mode === "send").then(function (out) {
             if (out) {
                 apiCacheSet(cacheKey, out);
+                if (store.lastApiError) store.lastApiError = "";
                 return out;
             }
-            return offline();
+            return text;
         }).catch(function (e) {
-            if (!warnedNetwork) {
+            var reason = e && e.message ? String(e.message) : String(e);
+            if (e && e.code === "config") {
+                if (!warnedConfig) {
+                    warnedConfig = true;
+                    toast("⚠️ Configure a API Key nas configurações do Slang Translate", "CircleXIcon-primary");
+                }
+            } else if (!warnedNetwork) {
                 warnedNetwork = true;
-                toast("🤖 API falhou; usando o dicionário offline", "CircleXIcon-primary");
+                toast("🤖 API falhou; mensagem não traduzida (erro nas configurações)", "CircleXIcon-primary");
             }
-            log.warn("tradução por API falhou, usando dicionário offline", e);
-            return offline();
+            store.lastApiError = reason.slice(0, 400);
+            log.warn("tradução por API falhou (mensagem mantida original)", e);
+            // Em modo API nunca cai no dicionário palavra por palavra: evita tradução sem sentido
+            return text;
         }).then(function (result) {
             apiInflight.delete(cacheKey);
             return result;
@@ -8451,8 +8475,8 @@ var BUILTIN_EN_PT_RAW = [
                 h(Text, { style: { color: "#b5bac1", fontSize: 12, marginTop: 4, lineHeight: 17 } },
                     mode === "api" ? "🤖 API: traduz com IA (OpenRouter ou provedor compatível com OpenAI)." : "📴 Offline: usa só o dicionário local, sem internet."),
                 h(View, { style: { flexDirection: "row", marginTop: 10 } },
-                    h(ModeButton, { label: "🤖 API (OpenRouter)", active: mode === "api", onPress: function () { store.mode = "api"; warnedNetwork = false; } }),
-                    h(ModeButton, { label: "📴 Offline", active: mode === "offline", onPress: function () { store.mode = "offline"; warnedNetwork = false; }, last: true })
+                    h(ModeButton, { label: "🤖 API (OpenRouter)", active: mode === "api", onPress: function () { store.mode = "api"; warnedNetwork = false; warnedConfig = false; } }),
+                    h(ModeButton, { label: "📴 Offline", active: mode === "offline", onPress: function () { store.mode = "offline"; warnedNetwork = false; warnedConfig = false; }, last: true })
                 )
             ),
 
@@ -8461,24 +8485,25 @@ var BUILTIN_EN_PT_RAW = [
                 h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 3, lineHeight: 16 } },
                     "Funciona com OpenRouter, OpenAI, Groq, DeepSeek, Together, Gemini (endpoint OpenAI), Ollama e outros provedores compatíveis com /chat/completions."),
                 !String(setting("apiKey") || "").trim() ? h(Text, { style: { color: "#f23f43", fontSize: 12, marginTop: 8, fontWeight: "600" } }, "⚠️ Configure a API Key para usar a tradução por IA.") : null,
+                String(setting("lastApiError") || "").trim() ? h(Text, { style: { color: "#f23f43", fontSize: 11, marginTop: 8, lineHeight: 16 } }, "Último erro da API: " + String(setting("lastApiError"))) : null,
                 h(Field, {
                     label: "API Key",
                     value: setting("apiKey"),
                     secure: true,
                     placeholder: "sk-or-v1-...",
-                    onChange: function (v) { store.apiKey = v; warnedNetwork = false; }
+                    onChange: function (v) { store.apiKey = v; warnedNetwork = false; warnedConfig = false; }
                 }),
                 h(Field, {
                     label: "Modelo",
                     value: setting("apiModel"),
                     placeholder: "google/gemma-4-26b-a4b-it:free",
-                    onChange: function (v) { store.apiModel = v; warnedNetwork = false; }
+                    onChange: function (v) { store.apiModel = v; warnedNetwork = false; warnedConfig = false; }
                 }),
                 h(Field, {
                     label: "Base URL (compatível com OpenAI)",
                     value: setting("apiBaseUrl"),
                     placeholder: "https://openrouter.ai/api/v1/chat/completions",
-                    onChange: function (v) { store.apiBaseUrl = v; warnedNetwork = false; }
+                    onChange: function (v) { store.apiBaseUrl = v; warnedNetwork = false; warnedConfig = false; }
                 }),
                 h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 8, lineHeight: 16 } },
                     "Exemplos de Base URL:\nOpenRouter: https://openrouter.ai/api/v1/chat/completions\nOpenAI: https://api.openai.com/v1/chat/completions\nGroq: https://api.groq.com/openai/v1/chat/completions\nDeepSeek: https://api.deepseek.com/chat/completions\nGemini (compatível): https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
@@ -8520,7 +8545,7 @@ var BUILTIN_EN_PT_RAW = [
                     style: { backgroundColor: "#5865f2", borderRadius: 10, paddingVertical: 12, alignItems: "center" }
                 }, h(Text, { style: { color: "#fff", fontWeight: "700" } }, "Testar tradução")),
                 h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 10, lineHeight: 16 } },
-                    "Seus termos têm prioridade sobre os nativos. No modo API, se a chamada falhar, o plugin usa o dicionário offline e avisa uma vez.")
+                    "Seus termos têm prioridade sobre os nativos. No modo API, se a chamada falhar, a mensagem fica sem tradução e o erro aparece acima (não usa o dicionário literal). No modo Offline, o dicionário é aplicado palavra por palavra.")
             )
         );
     }

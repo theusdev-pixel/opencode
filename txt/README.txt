@@ -28,7 +28,7 @@ Exemplos de Base URL:
 | Gemini (compatível OpenAI) | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` |
 | Ollama / local | `http://127.0.0.1:11434/v1/chat/completions` (use qualquer texto em API Key) |
 
-No modo API, a IA traduz a mensagem inteira mantendo gírias, tom, humor e tamanho; seus termos do dicionário personalizado são aplicados antes e têm prioridade. Se a chamada falhar (sem internet, chave inválida, limite etc.), o plugin usa o dicionário offline e avisa uma vez. O botão **Testar tradução** testa a API de verdade e mostra o erro, se houver.
+No modo API, a IA traduz a mensagem inteira mantendo gírias, tom, humor e tamanho; seus termos do dicionário personalizado são aplicados antes e têm prioridade. Se a chamada falhar (sem internet, chave inválida, limite etc.), a mensagem fica **sem tradução** e o plugin avisa uma vez — ele não mistura o dicionário literal, para não gerar frases sem sentido. O último erro da API aparece nas configurações. O botão **Testar tradução** testa a API de verdade e mostra o erro, se houver.
 
 **Privacidade:** no modo API, o texto das mensagens traduzidas é enviado ao provedor configurado. A API key fica salva apenas no armazenamento local do plugin.
 
@@ -46,7 +46,7 @@ Escolha **📴 Offline** para usar somente o dicionário local:
 - **Recebimento (EN → PT)**: mostra a tradução em PT-BR abaixo da mensagem original.
 - **Detecção automática de idioma**: não traduz PT→PT nem EN→EN.
 - **Preservação byte a byte**: menções (`<@id>`, `<@&id>`, `<#id>`), emojis personalizados (`<:nome:id>`), URLs, blocos e código inline (`código`) não são alterados.
-- **Velocidade**: traduções da IA ficam em um cache persistente (até 250 frases, por modelo/provedor/dicionário), então frases repetidas são instantâneas. O prompt foi encurtado, a resposta tem limite de tokens, o plugin prefere o provedor de menor latência no OpenRouter e usa timeout de 10s antes de cair no dicionário offline (em vez de 35s). Requisições idênticas simultâneas são compartilhadas.
+- **Velocidade**: traduções da IA ficam em um cache persistente (até 250 frases, por modelo/provedor/dicionário), então frases repetidas são instantâneas. O prompt é curto, a resposta tem limite de tokens, o plugin prefere o provedor de menor latência no OpenRouter e usa timeout de 30s (modelos free às vezes demoram; o timeout curto de 10s causava fallback errado). Recebidas rodam no máximo 2 por vez e envios têm prioridade na fila. Requisições idênticas simultâneas são compartilhadas.
 - **Dicionário editável**: adicione suas gírias nas configurações, uma por linha no formato `origem=destino`, nos campos PT→EN e EN→PT. Suas entradas têm prioridade sobre as nativas.
 - **Botão 🌐 na barra de chat**: liga/desliga a tradução rapidamente (o mesmo controle de "Tradução ligada" nas configurações).
 - Mensagens recebidas ficam em cache na sessão; traduções da IA também são salvas entre reinícios do app.
@@ -59,7 +59,7 @@ No Endcord Mobile: **Configurações → Plugins → Adicionar plugin** e cole a
 https://raw.githubusercontent.com/theusdev-pixel/opencode/main/
 ```
 
-Ative **Slang Translate (sem chave)** e abra as configurações para escolher o modo e preencher os campos.
+Ative **Slang Translate (sem chave)** e abra as configurações. O padrão agora é **🤖 API** com o modelo free `google/gemma-4-26b-a4b-it:free`; preencha a API Key. Quem quiser usar o dicionário local deve escolher **📴 Offline** manualmente (versões antigas que ficaram em Offline são migradas para API para evitar tradução literal).
 
 ## Configurações disponíveis
 
