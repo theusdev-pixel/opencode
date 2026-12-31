@@ -1,24 +1,54 @@
-# Slang Translate (sem chave) — Endcord Mobile
+# Slang Translate — Endcord Mobile
 
-Plugin para traduzir a conversa **PT-BR ↔ EN com gírias, sem precisar de API key**.
+Plugin para traduzir a conversa **PT-BR ↔ EN com gírias**. Agora com **duas opções de tradução**:
 
-## O que mudou nesta versão
+1. **🤖 API (IA)**: usa sua **API key do OpenRouter** ou de qualquer provedor compatível com a API da OpenAI.
+2. **📴 Offline**: usa apenas o dicionário local, sem internet e sem API key.
 
-- **Dicionário ampliado e corrigido**: agora são **3.309 termos/expressões PT→EN** e **4.242 EN→PT** (dicionários completos para uso offline), incluindo vocabulário básico, conjugações, frases comuns e gírias. As cópias legíveis estão em `dicionario-pt-en.txt`, `dicionario-en-pt.txt` e em `txt/`.
-- **Envio sempre traduzido**: o patch de `sendMessage` reescreve a mensagem antes de enviar (sem preview), e o texto em PT-BR sai em inglês informal. Antes, mensagens podiam escapar sem tradução quando o dicionário não cobria o texto inteiro ou quando a detecção de idioma errava.
-- **Recebidas sem tradução errada**: o dicionário completo não é mais aplicado palavra por palavra antes do Google em texto normal (isso gerava frases misturadas e traduções sem sentido). No modo online, só gírias/expressões curtas passam pelo dicionário; o resto vai direto pro Google, que conjuga e monta a frase naturalmente. Se o texto inteiro for uma gíria/expressão conhecida, nem chama o Google.
-- **Dicionário editável nos dois sentidos**: você adiciona suas próprias gírias nas configurações, uma por linha no formato `origem=destino`. Seus termos têm prioridade sobre os nativos tanto no modo online quanto offline.
-- **Tradução automática com fallback**: tenta o endpoint `translate-pa.googleapis.com` (usado pelo Endcord) e o clássico `translate.googleapis.com`, com timeout. Se a internet falhar, usa o dicionário completo sozinho e avisa uma vez.
+> O nome "sem chave" foi mantido por compatibilidade com quem já tem o plugin instalado. A versão com chave antiga continua em `slang-translate-com-key/`.
+
+## Como usar
+
+### Modo API (recomendado para traduções naturais)
+
+Nas configurações do plugin, escolha **🤖 API (OpenRouter)** e preencha:
+
+- **API Key**: sua chave (ex.: `sk-or-v1-...` do OpenRouter).
+- **Modelo**: modelo no formato do provedor. Padrão: `openai/gpt-4o-mini`.
+- **Base URL**: endpoint compatível com OpenAI. Pode colar a URL completa (`.../chat/completions`) ou só a base.
+
+Exemplos de Base URL:
+
+| Provedor | Base URL |
+| --- | --- |
+| OpenRouter | `https://openrouter.ai/api/v1/chat/completions` |
+| OpenAI | `https://api.openai.com/v1/chat/completions` |
+| Groq | `https://api.groq.com/openai/v1/chat/completions` |
+| DeepSeek | `https://api.deepseek.com/chat/completions` |
+| Gemini (compatível OpenAI) | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` |
+| Ollama / local | `http://127.0.0.1:11434/v1/chat/completions` (use qualquer texto em API Key) |
+
+No modo API, a IA traduz a mensagem inteira mantendo gírias, tom, humor e tamanho; seus termos do dicionário personalizado são aplicados antes e têm prioridade. Se a chamada falhar (sem internet, chave inválida, limite etc.), o plugin usa o dicionário offline e avisa uma vez. O botão **Testar tradução** testa a API de verdade e mostra o erro, se houver.
+
+**Privacidade:** no modo API, o texto das mensagens traduzidas é enviado ao provedor configurado. A API key fica salva apenas no armazenamento local do plugin.
+
+### Modo Offline
+
+Escolha **📴 Offline** para usar somente o dicionário local:
+
+- **3.309 termos/expressões PT→EN** e **4.242 EN→PT**, incluindo vocabulário básico, conjugações, frases comuns e gírias.
+- Funciona sem internet e sem chave.
+- Traduz termo por termo, então frases longas podem ficar mais literais do que no modo API. Para mais naturalidade, use o modo API.
+
+## Funcionamento
+
+- **Envio (PT-BR → EN)**: traduz antes de enviar, sem preview — a mensagem sai direto em inglês informal.
+- **Recebimento (EN → PT)**: mostra a tradução em PT-BR abaixo da mensagem original.
 - **Detecção automática de idioma**: não traduz PT→PT nem EN→EN.
-- **Preservação**: menções, emojis personalizados, links e blocos/código inline são mantidos byte a byte.
-- Botão **🌐** na barra de chat para ligar/desligar tudo.
-
-## Como funciona
-
-- **Envio (PT-BR → EN)**: aplica o dicionário do usuário + gírias/expressões PT→EN, chama o Google em `pt → en` e, se falhar, cai no dicionário completo.
-- **Recebimento (EN → PT)**: aplica o dicionário do usuário + gírias/expressões EN→PT, chama o Google em `en → pt` e mostra a tradução abaixo da mensagem original. Se falhar, cai no dicionário completo.
-- **Offline**: desligando "Tradução online (Google)", o dicionário completo (milhares de termos nos dois sentidos) é usado sozinho.
-- Mensagens recebidas ficam em cache até reiniciar o app. Envio não tem preview.
+- **Preservação byte a byte**: menções (`<@id>`, `<@&id>`, `<#id>`), emojis personalizados (`<:nome:id>`), URLs, blocos e código inline (`código`) não são alterados.
+- **Dicionário editável**: adicione suas gírias nas configurações, uma por linha no formato `origem=destino`, nos campos PT→EN e EN→PT. Suas entradas têm prioridade sobre as nativas.
+- **Botão 🌐 na barra de chat**: liga/desliga a tradução rapidamente (o mesmo controle de "Tradução ligada" nas configurações).
+- Mensagens recebidas ficam em cache até reiniciar o app.
 
 ## Instalação
 
@@ -28,45 +58,25 @@ No Endcord Mobile: **Configurações → Plugins → Adicionar plugin** e cole a
 https://raw.githubusercontent.com/theusdev-pixel/opencode/main/
 ```
 
-Ative **Slang Translate (sem chave)**. Nas configurações você pode:
+Ative **Slang Translate (sem chave)** e abra as configurações para escolher o modo e preencher os campos.
 
-- editar os dicionários PT→EN e EN→PT;
-- ligar/desligar a tradução online e a detecção automática;
-- escolher traduzir envio, recebimento e/ou suas próprias mensagens;
-- tocar em **Testar tradução**.
+## Configurações disponíveis
 
-## Formato do dicionário
+- Tradução ligada / desligada (também controlada pelo botão 🌐)
+- Traduzir o que eu envio (PT-BR → EN)
+- Traduzir o que eu recebo (EN → PT-BR, aparece abaixo do original)
+- Detectar idioma automaticamente
+- Não traduzir minhas próprias mensagens
+- Mostrar botão na barra
+- Modo de tradução: **API (OpenRouter)** ou **Offline**
+- No modo API: API Key, Modelo e Base URL
+- Dicionários personalizados PT→EN e EN→PT
+- **Testar tradução**: mostra o modo atual, o idioma detectado e o resultado
 
-PT → EN (campo "Suas gírias PT → EN"):
+## Arquivos
 
-```
-kk=lol
-vlw=thanks
-brabo=sick
-meu termo=my term
-```
-
-EN → PT (campo "Suas gírias EN → PT"):
-
-```
-lol=kk
-brb=já volto
-no problem=sem problema
-my term=meu termo
-```
-
-Uma entrada por linha, separada por `=`. Linhas inválidas são ignoradas. Entradas do usuário substituem as nativas da mesma chave.
-
-## Atualizar depois de editar
-
-A automação `Sync Slang Translate → opencode` observa a pasta
-`Download/endcord-slang-translator-nokey/` a cada 5 minutos, recalcula o hash do `index.js`
-e faz commit/push automaticamente. Para atualizar no Endcord, use **Refetch** no plugin e reinicie o app.
-
-## Limites
-
-- No modo offline, o dicionário traduz termo por termo (frases podem ficar mais literais); no modo online o Google cuida da gramática e o dicionário cobre as gírias.
-- Termos muito curtos só são trocados quando formam palavra isolada.
-- Mensagens com mais de 2000 caracteres, comandos `/` e blocos de código são ignorados no envio.
-- Menções, emojis personalizados, links e código são preservados.
-- Traduções recebidas ficam em cache até reiniciar o app.
+- `index.js` — plugin completo (dicionários embutidos + tradução API/offline).
+- `manifest.json` — manifesto do plugin (o hash é atualizado no sync).
+- `dicionario-pt-en.txt` — dicionário PT→EN legível (3.309 entradas).
+- `dicionario-en-pt.txt` — dicionário EN→PT legível (4.242 entradas).
+- `txt/` — cópias dos arquivos para consulta/instalação manual.
