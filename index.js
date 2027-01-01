@@ -8230,7 +8230,11 @@ var BUILTIN_EN_PT_RAW = [
                 }
             } else if (!warnedNetwork) {
                 warnedNetwork = true;
-                toast("🤖 API falhou; mensagem não traduzida (erro nas configurações)", "CircleXIcon-primary");
+                var userMsg = /image|vision|multimodal/i.test(reason)
+                    ? "Este modelo não aceita imagens. Use um modelo com suporte a visão ou envie só texto."
+                    : "API falhou; mensagem não traduzida (erro nas configurações)";
+                toast("🤖 " + userMsg, "CircleXIcon-primary");
+                if (/image|vision|multimodal/i.test(reason)) reason = "Este modelo não aceita imagens. Use um modelo com suporte a visão ou envie só texto.";
             }
             store.lastApiError = reason.slice(0, 400);
             log.warn("tradução por API falhou (mensagem mantida original)", e);
@@ -8246,7 +8250,7 @@ var BUILTIN_EN_PT_RAW = [
 
     /** Traduz preservando menções, emoji, links e código via marcadores [[n]] restaurados byte a byte */
     function translatePreserving(text, mode) {
-        var protectedPattern = /(```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s<>]+|<@!?\d+>|<@&\d+>|<#\d+>|<a?:[\w~]+:\d+>|<t:\d+(?::[a-zA-Z])?>|!\[[^\]]*\]\([^)]+\))/g;
+        var protectedPattern = /(```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s<>]+|<@!?\d+>|<@&\d+>|<#\d+>|<a?:[\w~]+:\d+>|<t:\d+(?::[a-zA-Z])?>|!\[[^\]]*\]\([^)]+\)|https?:\/\/[^\s<>]+\.(?:png|jpg|jpeg|gif|webp|bmp|svg)(?:\?[^\s<>]*)?)/gi;
         var source = String(text || "");
         var tokens = [];
         var withPlaceholders = source.replace(protectedPattern, function (match) {
