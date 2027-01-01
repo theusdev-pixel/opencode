@@ -8110,7 +8110,11 @@ var BUILTIN_EN_PT_RAW = [
                 if (!res.ok) {
                     var msg = data && data.error && (data.error.message || data.error);
                     if (msg && typeof msg !== "string") msg = JSON.stringify(msg);
-                    throw new Error(msg ? String(msg) : ("Erro HTTP " + res.status));
+                    var errMsg = msg ? String(msg) : ("Erro HTTP " + res.status);
+                    if (/image|vision|multimodal/i.test(errMsg)) {
+                        throw apiError("Este modelo não aceita imagens. Use um modelo com suporte a visão ou envie só texto.", "image");
+                    }
+                    throw new Error(errMsg);
                 }
                 if (!data) throw new Error("Resposta inválida da API");
                 var out = cleanApiOutput(extractApiText(data));
@@ -8242,7 +8246,7 @@ var BUILTIN_EN_PT_RAW = [
 
     /** Traduz preservando menções, emoji, links e código via marcadores [[n]] restaurados byte a byte */
     function translatePreserving(text, mode) {
-        var protectedPattern = /(```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s<>]+|<@!?\d+>|<@&\d+>|<#\d+>|<a?:[\w~]+:\d+>|<t:\d+(?::[a-zA-Z])?>)/g;
+        var protectedPattern = /(```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s<>]+|<@!?\d+>|<@&\d+>|<#\d+>|<a?:[\w~]+:\d+>|<t:\d+(?::[a-zA-Z])?>|!\[[^\]]*\]\([^)]+\))/g;
         var source = String(text || "");
         var tokens = [];
         var withPlaceholders = source.replace(protectedPattern, function (match) {
@@ -8275,6 +8279,9 @@ var BUILTIN_EN_PT_RAW = [
             var content = data.content.trim();
             if (!content || content.length > 2000 || content.charAt(0) === "/") return Promise.resolve();
             if (/^```/.test(content)) return Promise.resolve();
+            // Skip if mostly image/attachment markdown with little text
+            var textOnly = content.replace(/!\[[^\]]*\]\([^)]+\)/g, "").replace(/https?:\/\/[^\s<>]+/g, "").trim();
+            if (textOnly.length < 3) return Promise.resolve();
             return translatePreserving(content, "send").then(function (out) {
                 if (out && out !== data.content) data.content = out;
             }).catch(function (e) {
@@ -8327,6 +8334,9 @@ var BUILTIN_EN_PT_RAW = [
 
             var content = record.content.trim();
             if (!content || content.length > 2000 || content.charAt(0) === "/") return;
+            // Skip if mostly image/attachment markdown with little text
+            var textOnly = content.replace(/!\[[^\]]*\]\([^)]+\)/g, "").replace(/https?:\/\/[^\s<>]+/g, "").trim();
+            if (textOnly.length < 3) return;
 
             var key = String(record.id) + "\u0000" + content;
             var cached = translations.get(key);
