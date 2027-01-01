@@ -8,7 +8,7 @@
     }
   ],
   "main": "index.js",
-  "hash": "feffd5b100b5147cf0fc50e7b49a6b89dfebe1ac66a6c4f72b3ce8f18e3666c4",
+  "hash": "a3b18ac138fb6d6fb05559afcb1a43453a21a15625dbe9a6b086a2d5aab0f3e1",
   "vendetta": {
     "icon": "LanguageIcon"
   }

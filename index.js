@@ -64,6 +64,7 @@
         { label: "💰 OpenRouter rápido ($) — visão", model: "google/gemini-2.5-flash-lite", url: "https://openrouter.ai/api/v1/chat/completions", vision: true },
         { label: "💰 GPT-4o-mini — visão", model: "openai/gpt-4o-mini", url: "https://openrouter.ai/api/v1/chat/completions", vision: true },
         { label: "💰 Qwen4 35B — visão (barato)", model: "qwen/qwen4-35b-a3b", url: "https://openrouter.ai/api/v1/chat/completions", vision: true },
+        { label: "💰 DeepSeek V4.1 Flash — visão (mais barato)", model: "deepseek/deepseek-v4.1-flash", url: "https://openrouter.ai/api/v1/chat/completions", vision: true },
         { label: "🟢 Groq grátis (rápido, sem visão)", model: "llama-3.3-70b-versatile", url: "https://api.groq.com/openai/v1/chat/completions", vision: false }
     ];
     var apiSendQueue = [];
@@ -8603,7 +8604,7 @@ var BUILTIN_EN_PT_RAW = [
                 h(Text, { style: { color: "#80848e", fontSize: 11, marginTop: 2, lineHeight: 16 } },
                     "Os modelos :free do OpenRouter entram em fila e podem levar de 5 a 20s (além do limite diário). Para ser quase instantâneo: use Groq (chave grátis em console.groq.com/keys)."),
                 h(Text, { style: { color: "#57f287", fontSize: 11, marginTop: 6, lineHeight: 16 } },
-                    "👁 Modelos com visão (traduzem legendas de imagem): google/gemini-2.5-flash-lite, openai/gpt-4o-mini, qwen/qwen4-35b-a3b. Precisam de créditos no OpenRouter."),
+                    "👁 Modelos com visão (evitam erro de imagem): google/gemini-2.5-flash-lite, openai/gpt-4o-mini, qwen/qwen4-35b-a3b, deepseek/deepseek-v4.1-flash (mais barato). Precisam de créditos no OpenRouter."),
                 h(Field, {
                     label: "API Key",
                     value: setting("apiKey"),
