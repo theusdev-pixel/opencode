@@ -8077,7 +8077,91 @@ var BUILTIN_EN_PT_RAW = [
         return err;
     }
 
-    /** Traduz via API compatível com OpenAI (OpenRouter, OpenAI, Groq, DeepSeek, etc.) */
+    /** Traduz via API com suporte a streaming (SSE) para latência percebida menor */
+    function translateWithApiStream(text, mode, onChunk) {
+        var key = String(setting("apiKey") || "").trim();
+        var model = String(setting("apiModel") || "").trim();
+        if (!key) return Promise.reject(apiError("Configure a API Key (OpenRouter ou provedor compatível)", "config"));
+        if (!model) return Promise.reject(apiError("Configure o modelo da API", "config"));
+        var url = apiEndpoint();
+        var textLength = String(text).length;
+        var body = {
+            model: model,
+            messages: [
+                { role: "system", content: apiSystemPrompt(mode) },
+                { role: "user", content: String(text) }
+            ],
+            temperature: 0.2,
+            max_tokens: Math.max(256, Math.min(1024, Math.ceil(textLength * 2) + 32)),
+            stream: true
+        };
+        var host = (url.match(/^https?:\/\/([^\/]+)/i) || [])[1] || "";
+        if (/(^|\.)openrouter\.ai$/i.test(host)) {
+            body.provider = { sort: "latency", allow_fallbacks: true };
+        }
+        return apiFetch(url, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + key,
+                "Accept": "text/event-stream"
+            },
+            body: JSON.stringify(body)
+        }, API_TIMEOUT_MS).then(function (res) {
+            if (!res.ok) {
+                return res.text().then(function (raw) {
+                    var data = null;
+                    try { data = raw ? JSON.parse(raw) : null; } catch (e) {}
+                    var msg = data && data.error && (data.error.message || data.error);
+                    if (msg && typeof msg !== "string") msg = JSON.stringify(msg);
+                    var errMsg = msg ? String(msg) : ("Erro HTTP " + res.status);
+                    if (/image|vision|multimodal/i.test(errMsg)) {
+                        throw apiError("Este modelo não aceita imagens. Use um modelo com suporte a visão ou envie só texto.", "image");
+                    }
+                    throw new Error(errMsg);
+                });
+            }
+            // Parse SSE stream
+            return new Promise(function (resolve, reject) {
+                var reader = res.body.getReader();
+                var decoder = new TextDecoder();
+                var buffer = "";
+                var fullContent = "";
+                function read() {
+                    reader.read().then(function (_ref) {
+                        var done = _ref.done, value = _ref.value;
+                        if (done) {
+                            var out = cleanApiOutput(fullContent.trim());
+                            if (!out) { reject(new Error("A API retornou uma tradução vazia")); return; }
+                            resolve(out);
+                            return;
+                        }
+                        buffer += decoder.decode(value, { stream: true });
+                        var lines = buffer.split("\n");
+                        buffer = lines.pop();
+                        for (var i = 0; i < lines.length; i++) {
+                            var line = lines[i].trim();
+                            if (!line || !line.startsWith("data: ")) continue;
+                            var dataStr = line.slice(6);
+                            if (dataStr === "[DONE]") continue;
+                            try {
+                                var data = JSON.parse(dataStr);
+                                var delta = data.choices && data.choices[0] && data.choices[0].delta;
+                                if (delta && typeof delta.content === "string") {
+                                    fullContent += delta.content;
+                                    if (onChunk) onChunk(delta.content);
+                                }
+                            } catch (e) { /* ignore parse errors */ }
+                        }
+                        read();
+                    }).catch(reject);
+                }
+                read();
+            });
+        });
+    }
+
+    /** Traduz via API compatível com OpenAI (OpenRouter, OpenAI, Groq, DeepSeek, etc.) - non-streaming fallback */
     function translateWithApi(text, mode) {
         var key = String(setting("apiKey") || "").trim();
         var model = String(setting("apiModel") || "").trim();
@@ -8213,9 +8297,19 @@ var BUILTIN_EN_PT_RAW = [
 
         var task = enqueueApi(function () {
             var t0 = Date.now();
-            return translateWithApi(input, mode).then(function (out) {
+            // Try streaming first for better perceived latency
+            return translateWithApiStream(text, mode, function (chunk) {
+                // Could update UI incrementally here if we had a way
+            }).then(function (out) {
                 store.lastApiMs = Math.max(0, Date.now() - t0);
                 return out;
+            }).catch(function (streamErr) {
+                // Fallback to non-streaming
+                log.warn("Streaming falhou, tentando sem stream", streamErr);
+                return translateWithApi(input, mode).then(function (out) {
+                    store.lastApiMs = Math.max(0, Date.now() - t0);
+                    return out;
+                });
             });
         }, mode === "send").then(function (out) {
             if (out) {
@@ -8253,7 +8347,11 @@ var BUILTIN_EN_PT_RAW = [
 
     /** Traduz preservando menções, emoji, links e código via marcadores [[n]] restaurados byte a byte */
     function translatePreserving(text, mode) {
-        var protectedPattern = /(```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s<>]+|<@!?\d+>|<@&\d+>|<#\d+>|<a?:[\w~]+:\d+>|<t:\d+(?::[a-zA-Z])?>|!\[[^\]]*\]\([^)]+\)|https?:\/\/[^\s<>]+\.(?:png|jpg|jpeg|gif|webp|bmp|svg)(?:\?[^\s<>]*)?)/gi;
+        // Discord native attachments come as objects but may appear in content as:
+        // - CDN URLs: https://cdn.discordapp.com/attachments/.../file.png
+        // - Media proxy: https://media.discordapp.net/attachments/.../file.jpg
+        // - Attachment placeholder in some clients: [attachment:filename.png]
+        var protectedPattern = /(```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s<>]+|<@!?\d+>|<@&\d+>|<#\d+>|<a?:[\w~]+:\d+>|<t:\d+(?::[a-zA-Z])?>|!\[[^\]]*\]\([^)]+\)|https?:\/\/[^\s<>]+\.(?:png|jpg|jpeg|gif|webp|bmp|svg|mp4|mov|webm|mp3|ogg|pdf)(?:\?[^\s<>]*)?|https?:\/\/(?:cdn|media)\.discordapp\.(?:com|net)\/attachments\/[^\s<>]+|\\[attachment:[^\]]+\])/gi;
         var source = String(text || "");
         var tokens = [];
         var withPlaceholders = source.replace(protectedPattern, function (match) {
@@ -8287,7 +8385,13 @@ var BUILTIN_EN_PT_RAW = [
             if (!content || content.length > 2000 || content.charAt(0) === "/") return Promise.resolve();
             if (/^```/.test(content)) return Promise.resolve();
             // Skip if mostly image/attachment markdown with little text
-            var textOnly = content.replace(/!\[[^\]]*\]\([^)]+\)/g, "").replace(/https?:\/\/[^\s<>]+/g, "").trim();
+            var textOnly = content
+                .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+                .replace(/https?:\/\/(?:cdn|media)\.discordapp\.(?:com|net)\/attachments\/[^\s<>]+/g, "")
+                .replace(/https?:\/\/[^\s<>]+\.(?:png|jpg|jpeg|gif|webp|bmp|svg|mp4|mov|webm|mp3|ogg|pdf)(?:\?[^\s<>]*)?/g, "")
+                .replace(/\\[attachment:[^\]]+\]/g, "")
+                .replace(/https?:\/\/[^\s<>]+/g, "")
+                .trim();
             if (textOnly.length < 3) return Promise.resolve();
             return translatePreserving(content, "send").then(function (out) {
                 if (out && out !== data.content) data.content = out;
@@ -8342,19 +8446,42 @@ var BUILTIN_EN_PT_RAW = [
             var content = record.content.trim();
             if (!content || content.length > 2000 || content.charAt(0) === "/") return;
             // Skip if mostly image/attachment markdown with little text
-            var textOnly = content.replace(/!\[[^\]]*\]\([^)]+\)/g, "").replace(/https?:\/\/[^\s<>]+/g, "").trim();
+            var textOnly = content
+                .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+                .replace(/https?:\/\/(?:cdn|media)\.discordapp\.(?:com|net)\/attachments\/[^\s<>]+/g, "")
+                .replace(/https?:\/\/[^\s<>]+\.(?:png|jpg|jpeg|gif|webp|bmp|svg|mp4|mov|webm|mp3|ogg|pdf)(?:\?[^\s<>]*)?/g, "")
+                .replace(/\\[attachment:[^\]]+\]/g, "")
+                .replace(/https?:\/\/[^\s<>]+/g, "")
+                .trim();
             if (textOnly.length < 3) return;
 
-            var key = String(record.id) + "\u0000" + content;
+            // Reply context: if this message replies to another, include that context for better translation
+            var replyContext = "";
+            if (record.message_reference && record.referenced_message && record.referenced_message.content) {
+                var refContent = String(record.referenced_message.content).trim();
+                if (refContent && refContent.length <= 500) {
+                    replyContext = "[Replying to: " + refContent.slice(0, 500) + "] ";
+                }
+            }
+
+            var key = String(record.id) + "\u0000" + content + "\u0000" + replyContext;
             var cached = translations.get(key);
 
             if (cached === undefined) {
                 translations.set(key, null);
                 if (inflight.has(key)) return;
-                var job = translatePreserving(content, "receive")
+                var fullContent = replyContext + content;
+                var job = translatePreserving(fullContent, "receive")
                     .then(function (out) {
-                        if (out && out !== content) {
-                            translations.set(key, out);
+                        // Strip the reply context prefix from translation if present
+                        var displayOut = out;
+                        if (replyContext && out.startsWith(replyContext.replace(/[\]]/g, "\\]"))) {
+                            displayOut = out.slice(replyContext.length);
+                        } else if (replyContext && /^\[Replying to: .+?\] /i.test(out)) {
+                            displayOut = out.replace(/^\[Replying to: .+?\]\s*/i, "");
+                        }
+                        if (displayOut && displayOut !== content) {
+                            translations.set(key, displayOut);
                             redraw(record);
                         } else {
                             translations.set(key, "");
